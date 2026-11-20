@@ -1,0 +1,475 @@
+# PLAN — Task Board
+
+Last updated: 2026-11-20
+
+## How to use this file
+
+- The orchestrator reads this file first and only dispatches tasks marked `todo` whose dependencies are all `done`.
+- Status values: `todo`, `in_progress`, `done`, `blocked`.
+- The orchestrator is the only agent allowed to edit this file.
+- Every task below contains its own verification criteria. A subagent must satisfy them before committing.
+- `npm test` must be run and green before any task commit.
+- `npm run typecheck` (`tsc --noEmit`) must also be run and green before any task commit; TypeScript errors block completion.
+
+## Fixed decisions
+
+- Runtime: Electron + Node.js, Linux only.
+- Backend: long-running Node process outside Electron's main process, exposes a WebSocket server bound to `127.0.0.1`.
+- UI: Angular, built with Angular CLI (Vite dev server, esbuild production build). Components are single-file `.ts` units with inline `template` and `styles`.
+- Renderer loading: custom `app://` protocol.
+- Shared contract folder: `src/contracts`.
+- Events: `game_started`, `game_closed`, `game_open_failed`, `controller_connected`, `controller_disconnected`, `controller_input`.
+- Tests: Vitest, Node environment for server/contracts, jsdom for UI.
+- Type checking: `npm run typecheck` (`tsc --noEmit`) must pass alongside the test suites.
+- Configuration: `config/games.yaml` is local-only and gitignored; `config/games.yaml.example` is committed.
+- Commits: Conventional Commits.
+
+## Parallel tracks
+
+- **Foundation**: F01, F02
+- **Server track**: S01 → S07
+- **UI track**: U01 → U08
+- **Shell/integration**: U09
+- **Final gate**: U10
+
+## Dependency graph
+
+```
+F01 ──> F02 ──> S01 ──> S03 ──> S06 ──> S07 ──┐
+          │      ├──> S04 ──────────┘          │
+          │      └──> S05 ──────────┘          │
+          ├──> S02 ─────────────────┘          │
+          │                                    │
+          ├──> U01 ──> U02 ──> U04 ──> U05 ──> U06 ──> U09 ──> U10
+          │            └──> U03 ──> U04          │
+          │                                     │
+          └──> (contracts used by both sides)   │
+                                                │
+U07 ──> U08 ─────────────────────────────────────┘
+```
+
+## Task board
+
+| ID | Track | Task | Deps | Status |
+|---|---|---|---|---|
+| F01 | Foundation | Repo scaffold and tooling | — | todo |
+| F02 | Foundation | Contracts and protocol docs | F01 | todo |
+| S01 | Server | Internal bus, WebSocket server and action router | F02 | todo |
+| S02 | Server | Games repository, YAML config and `list_games` view model | F02 | todo |
+| S03 | Server | Game session, process runner, `open_game` and game events | S01, S02 | todo |
+| S04 | Server | Power service, `shutdown` and shutdown safety | S01 | todo |
+| S05 | Server | Controller service, Linux input adapter and controller events | S01 | todo |
+| S06 | Server | Server composition, standalone entry and ready handshake | S01–S05 | todo |
+| S07 | Server | Server integration and hardening suite | S06 | todo |
+| U01 | UI | Angular app skeleton and core services | F02 | todo |
+| U02 | UI | Focus machine and keyboard navigation | U01 | todo |
+| U03 | UI | Header, footer and background components | U01 | todo |
+| U04 | UI | Game lanes, cards and details panel | U02, U03 | todo |
+| U05 | UI | Launch, power, screen-off and toast overlays | U02, U04 | todo |
+| U06 | UI | UI-to-server wiring (actions and events) | U02, U05 | todo |
+| U07 | UI | UI interaction test suite in jsdom | U03–U06 | todo |
+| U08 | UI | Visual parity review against `UI_REFERENCE.html` | U07 | todo |
+| U09 | Shell | Electron shell: `app://`, server supervisor and window | F01, S06, U06 | todo |
+| U10 | Final | End-to-end smoke, full suite and production build | U08, U09, S07 | todo |
+
+## Parallel waves
+
+1. F01
+2. F02
+3. S01, S02, U01
+4. S03, S04, S05, U02, U03
+5. S06, U04
+6. S07, U05
+7. U06
+8. U07, U09
+9. U08
+10. U10
+
+A wave is only a suggestion: a task may start as soon as its own dependencies are `done`.
+
+---
+
+## Foundation tasks
+
+### F01 — Repo scaffold and tooling
+
+**Deliverables**
+
+- `git init` with an initial commit (`docs: initialize project` or `chore: initialize project scaffold`).
+- `package.json` (ESM), `.gitignore`, TypeScript config, Vitest projects/workspace.
+- Angular workspace configured for `src/ui` with inline templates/styles, Vitest/jsdom support and `app://`-friendly relative asset paths.
+- esbuild bundle for `src/server` into `dist/server/main.js`.
+- Scripts: `dev`, `build`, `test`, `test:server`, `test:ui`, `typecheck`.
+- Minimal bootable UI and server stubs so the pipeline is green from day one.
+- Folder skeleton from `docs/ARCHITECTURE.md`.
+
+**Verification**
+
+- `npm install` completes.
+- `npm run build` creates `dist/ui/browser/index.html` and `dist/server/main.js`.
+- `npm test` runs at least one smoke test and passes.
+- `npm run typecheck` passes with no TypeScript errors.
+- `.gitignore` excludes `config/games.yaml` while `config/games.yaml.example` remains tracked.
+- `git status` is clean and the scaffold is committed.
+
+**Commit**: `chore: initialize project scaffold`
+
+### F02 — Contracts and protocol docs
+
+**Deliverables**
+
+- `src/contracts/` with envelope builders/parsers, action names, event names, Zod schemas, error codes and asset URL helpers.
+- `docs/PROTOCOL.md` documenting every action, event, payload and error code.
+- `docs/ARCHITECTURE.md` documenting modules, boundaries, process topology and data flow.
+- Shared types used by both server and Angular UI.
+
+**Verification**
+
+- Schema tests: valid action accepted, unknown action rejected, invalid payload rejected, valid event accepted.
+- `docs/PROTOCOL.md` names match `src/contracts` exactly.
+- `npm run typecheck` and `npm test` pass.
+
+**Commit**: `feat(contracts): define websocket protocol and runtime schemas`
+
+---
+
+## Server track
+
+### S01 — Internal bus, WebSocket server and action router
+
+**Deliverables**
+
+- `src/server/bus.ts`: internal event emitter used by services and transport.
+- `src/server/transport/ws-server.ts`: binds `127.0.0.1`, accepts clients, parses JSON, broadcasts events.
+- `src/server/transport/router.ts`: validates envelopes, dispatches actions, returns replies, maps errors.
+- Unknown action and invalid payload must not crash the server.
+
+**Verification**
+
+- Real WebSocket integration test on an ephemeral port.
+- Unknown action returns `UNKNOWN_ACTION`; malformed JSON does not crash.
+- Broadcast reaches every connected client.
+- All errors use codes from `src/contracts/errors`.
+
+**Commit**: `feat(server/ws): add websocket transport and action router`
+
+### S02 — Games repository, YAML config and `list_games` view model
+
+**Deliverables**
+
+- `config/games.yaml.example` schema and sample data (the real `config/games.yaml` stays untracked).
+- `src/server/services/games-repository.ts`: load once, validate, resolve asset paths, order platforms/games.
+- Sanitized view model: no `launch` command, args, env or cwd.
+- Asset keys for `cover` and `background`.
+- `list_games` handler returning platforms, games and `runningGameId` (null for now).
+
+**Verification**
+
+- Loads `tests/fixtures/games.yaml`.
+- Rejects malformed YAML, duplicate game IDs and missing launch commands.
+- Missing local `config/games.yaml` produces a clear error pointing to `config/games.yaml.example`.
+- `list_games` output contains no launch details.
+- Relative asset paths resolve correctly.
+- Unit tests pass.
+- `npm run typecheck` passes.
+
+**Commit**: `feat(server/game): add games repository and list_games action`
+
+### S03 — Game session, process runner, `open_game` and game events
+
+**Deliverables**
+
+- `src/server/services/game-session.ts` with an injected process-runner port.
+- Linux child-process adapter.
+- `open_game` action with `GAME_NOT_FOUND`, `GAME_ALREADY_RUNNING`, `SPAWN_FAILED`.
+- Events: `game_started`, `game_closed`, `game_open_failed`.
+- Track exit code, signal and duration; emit `game_closed` exactly once.
+
+**Verification**
+
+- Fake runner test: one active game at a time.
+- Second `open_game` returns `GAME_ALREADY_RUNNING`.
+- Exit emits `game_closed` once with exit code and duration.
+- Spawn failure returns `SPAWN_FAILED` and emits `game_open_failed`.
+- No launch data appears in any event or reply.
+
+**Commit**: `feat(server/game): track game process and emit game lifecycle events`
+
+### S04 — Power service, `shutdown` and shutdown safety
+
+**Deliverables**
+
+- `src/server/services/power-service.ts` with an injected power-executor port.
+- Linux adapter using `systemctl poweroff`.
+- `shutdown` action requiring `{ confirm: true }`, reply first, power off after a short delay.
+- `GAMELAUNCHER_DRY_RUN=1` guard that blocks the real adapter.
+
+**Verification**
+
+- Fake executor is called exactly once when confirmed.
+- Missing `confirm` returns `INVALID_PAYLOAD` and never calls the executor.
+- Dry-run mode never calls the executor.
+- Tests assert the real `systemctl` path is not executed.
+- Unit tests pass.
+
+**Commit**: `feat(server/power): add shutdown action with dry-run safety`
+
+### S05 — Controller service, Linux input adapter and controller events
+
+**Deliverables**
+
+- `src/server/services/controller-service.ts` with an injected controller-source port.
+- Linux joystick source reading `/dev/input/js*` with hotplug detection.
+- Raw buttons mapped to semantic actions: `left`, `right`, `up`, `down`, `ok`, `back`, `power`.
+- Events: `controller_connected`, `controller_disconnected`, `controller_input`.
+- Press/repeat/release phases; repeat throttling; unknown buttons ignored.
+
+**Verification**
+
+- Fake source emits connect/disconnect events.
+- Button press emits `controller_input` with `phase: "press"` and correct semantic action.
+- Held button emits repeats; release emits `release`.
+- Unknown buttons and malformed input are ignored.
+- Unit tests pass.
+
+**Commit**: `feat(server/controller): add linux controller input service`
+
+### S06 — Server composition, standalone entry and ready handshake
+
+**Deliverables**
+
+- `src/server/bootstrap.ts`: inject config, adapters, services, bus and transport.
+- `src/server/main.ts`: standalone entry. Binds an ephemeral port unless configured.
+- Ready line on stdout: `GAMELAUNCHER_READY {"port":<n>,"assetsDir":"<abs path>"}`.
+- Graceful stop on `SIGTERM`/`SIGINT`; stops the game process if one is running.
+- Environment config: config path, port, dry-run.
+
+**Verification**
+
+- Boot test starts the server, parses the ready line, connects a client and runs `list_games`.
+- Full fake flow: `open_game` → `game_started` → exit → `game_closed`.
+- `SIGTERM` shuts down cleanly with no open handles.
+- No real poweroff is executed.
+- Integration tests pass.
+
+**Commit**: `feat(server): add bootstrap, standalone entry and ready handshake`
+
+### S07 — Server integration and hardening suite
+
+**Deliverables**
+
+- End-to-end server tests covering all actions and events.
+- Multiple concurrent clients receive broadcasts.
+- Client reconnect works.
+- Malformed envelopes, unknown actions and oversized payloads do not crash the server.
+- Optional latency/ordering assertion for `game_started` before `game_closed`.
+
+**Verification**
+
+- `npm run test:server` green.
+- All action/event names match `docs/PROTOCOL.md`.
+- No real shutdown, spawn or game launch in tests.
+- Coverage report shows all server actions and services exercised.
+
+**Commit**: `test(server): add integration and hardening coverage`
+
+---
+
+## UI track
+
+### U01 — Angular app skeleton and core services
+
+**Deliverables**
+
+- Angular app entry, `AppComponent` as composition root, global styles split into tokens/base/layout.
+- `LauncherStore` using Angular signals: games, platforms, focus, mode, controller state, errors.
+- `WsClientService`: correlation IDs, request/reply, event stream, reconnect with backoff.
+- `BridgeService`: maps server events to store updates.
+- `KeyboardService`: keydown → semantic action.
+- Initial `list_games` request on boot.
+- Components never import the WebSocket service directly.
+
+**Verification**
+
+- Fake `WsClient` tests: request resolves by correlation ID, errors reject, events dispatch.
+- Bridge tests: `list_games`, `game_started`, `game_closed`, `game_open_failed`, `controller_input`, controller connect/disconnect update the store.
+- Initial load triggers `list_games` exactly once.
+- `npm run test:ui` passes.
+
+**Commit**: `feat(ui): add angular app shell and core services`
+
+### U02 — Focus machine and keyboard navigation
+
+**Deliverables**
+
+- `src/ui/app/core/focus-machine.ts`: pure reducer over `mode: main | launching | power | off`, lane/index/power focus, dialog focus.
+- Effects: `openGame`, `requestShutdown`, `closeLaunchOverlay`, `screenOff`.
+- Keyboard mapping: arrows, Enter/Space, Escape/Backspace, P.
+- Integration of the machine with the store and `KeyboardService`.
+
+**Verification**
+
+- Pure tests cover every transition: lane wrap/bounds, power focus, modal cancel/confirm, launch/back, off/any-key.
+- Keyboard mapping tests for every shortcut.
+- Effects are emitted but not executed inside the machine.
+- `npm run test:ui` passes.
+
+**Commit**: `feat(ui/focus): add pure focus machine and keyboard navigation`
+
+### U03 — Header, footer and background components
+
+**Deliverables**
+
+- `HeaderComponent` with brand, live clock and focusable power button.
+- `FooterComponent` with keyboard legend, gamepad legend and controller-connected badge.
+- Legend switches based on controller state instead of `body.pad`.
+- `BackgroundComponent` with two crossfading layers driven by the focused game.
+
+**Verification**
+
+- jsdom tests: clock renders and updates, power focus class toggles.
+- Controller-connected state switches legends and shows the badge.
+- Background crossfade swaps layers when focus changes.
+- No global DOM lookups; inputs come from the store.
+- `npm run test:ui` passes.
+
+**Commit**: `feat(ui): add header, footer and background components`
+
+### U04 — Game lanes, cards and details panel
+
+**Deliverables**
+
+- `GameLaneComponent`, `GameCardComponent`, `DetailsPanelComponent`.
+- One lane per platform, cards in platform order.
+- Focus class and transform per the reference.
+- Details: cover, title, description, platform, publisher, release, players, online badge.
+- Scroll focused card into view without breaking jsdom tests.
+
+**Verification**
+
+- Lanes render exactly one row per platform and the correct cards.
+- Focus class follows store state and card click emits focus/select intent.
+- Details update when focus changes; online badge reflects metadata.
+- Empty/unknown game does not crash the panel.
+- `npm run test:ui` passes.
+
+**Commit**: `feat(ui/game-card): add lanes, cards and details panel`
+
+### U05 — Launch, power, screen-off and toast overlays
+
+**Deliverables**
+
+- `LaunchOverlayComponent` with card clone, spinner and loading text.
+- `PowerDialogComponent` with cancel/confirm focus.
+- `ScreenOffComponent`.
+- `ToastComponent` for controller connection and errors.
+- Overlay state driven only by the focus machine and store.
+
+**Verification**
+
+- `ok` in main mode opens the launch overlay and emits `openGame`.
+- `back` closes the overlay; `game_started` also closes it.
+- Power dialog focuses cancel by default; left/right move focus; confirm emits shutdown.
+- Confirmed shutdown shows the off screen after the reply.
+- Toast appears on controller connect and on errors.
+- `npm run test:ui` passes.
+
+**Commit**: `feat(ui/overlays): add launch, power, off and toast overlays`
+
+### U06 — UI-to-server wiring (actions and events)
+
+**Deliverables**
+
+- App-level effects: `openGame` → `open_game`, `requestShutdown` → `shutdown { confirm: true }`.
+- `list_games` result populates store.
+- `game_started`, `game_open_failed`, `game_closed` update overlay/toast/store.
+- `controller_input` feeds the focus machine; connect/disconnect update footer.
+- Error replies surface as toasts without crashing the UI.
+
+**Verification**
+
+- Fake-WebSocket integration tests cover the full request/event loop.
+- Opening a game sends exactly one action and reacts correctly to success/failure.
+- Controller input navigates the UI identically to keyboard.
+- Closing a game clears the running state and shows a toast.
+- No component imports `WsClientService` directly.
+- `npm run test:ui` passes.
+
+**Commit**: `feat(ui): wire actions and server events into the launcher`
+
+### U07 — UI interaction test suite in jsdom
+
+**Deliverables**
+
+- Interaction suite driving the Angular app with keyboard events and fake controller events.
+- Tests for focus movement, details updates, launch flow, power dialog, off screen, toasts.
+- Markets for server events while the UI is in each mode.
+
+**Verification**
+
+- `npm run test:ui` green with all interaction tests.
+- No real WebSocket, spawn or shutdown in the suite.
+- Focus machine and all components have direct tests.
+- Regression tests exist for back/cancel behavior.
+
+**Commit**: `test(ui): add jsdom interaction coverage`
+
+### U08 — Visual parity review against `UI_REFERENCE.html`
+
+**Deliverables**
+
+- Manual side-by-side review at 1920×1080 and 1280×720.
+- Checklist: background blur/crossfade, header layout, clock, power button focus, lane spacing, card size/scaling/focus ring, details panel, overlays, legends, toast, off screen.
+- Fix visual gaps without copying the reference's code structure.
+- Short parity note (optional `docs/ui-parity.md`).
+
+**Verification**
+
+- Every checklist item matches the reference.
+- No console errors or layout overflow.
+- Keyboard and controller flows still pass the U07 suite.
+
+**Commit**: `fix(ui): align visuals with the reference design`
+
+---
+
+## Shell and final tasks
+
+### U09 — Electron shell: `app://`, server supervisor and window
+
+**Deliverables**
+
+- `src/shell/main.js`, `window.js`, `app-protocol.js`, `server-process.js`.
+- Electron main spawns the server as a separate process and reads the ready handshake.
+- Registers `app://ui/` → `dist/ui/browser` and `app://assets/` → configured assets directory.
+- Passes the WS port to the renderer (query parameter or preload bridge).
+- Fullscreen/kiosk window; restarts the server once if it exits unexpectedly.
+- Cleanly kills the server on app quit.
+
+**Verification**
+
+- `npm run dev` opens the app, the server is spawned, the UI loads over `app://` and connects to the WS port.
+- `list_games` renders the configured games.
+- Closing the window terminates the server child.
+- Shell supervisor unit tests cover handshake parsing and restart policy.
+- No real shutdown is executed.
+
+**Commit**: `feat(shell): add electron shell with app protocol and server supervisor`
+
+### U10 — End-to-end smoke, full suite and production build
+
+**Deliverables**
+
+- Clean-checkout verification: `npm ci`, `npm test`, `npm run build`.
+- Manual smoke: launch app, navigate with keyboard and controller (or fake source), open a game with a fake runner, close it, confirm `game_closed`.
+- Verify shutdown flow with a mocked executor only.
+- Update `README.md` with install, config, dev, test and build instructions.
+
+**Verification**
+
+- All tests green from a clean checkout.
+- Production build starts via `npm start` (or documented equivalent).
+- No real game launch or poweroff during smoke; adapters are mocked/faked.
+- `docs/PLAN.md` shows every task `done`.
+
+**Commit**: `docs: finalize setup and usage instructions`

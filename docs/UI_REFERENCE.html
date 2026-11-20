@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Games Launcher</title>
+<style>
+:root{--blue:#2f7bff;--blue2:#7fb0ff;font-size:min(calc(100vw / 120),calc(100vh / 67.5))}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#000;color:#fff;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;font-size:1rem}
+.bg{position:fixed;inset:-3rem;transition:opacity .7s;background-size:cover;filter:blur(2.2rem) saturate(1.2);opacity:0}
+.bg.on{opacity:1}
+.shade{position:fixed;inset:0;background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.72))}
+#app{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr auto;transition:filter .4s}
+header{display:flex;justify-content:space-between;align-items:center;padding:2.2rem 4rem 0}
+.title{display:flex;align-items:center;gap:1.1rem;font-size:2.6rem;font-weight:700;letter-spacing:.02em}
+.title svg{width:3.4rem;height:3.4rem;fill:var(--blue);filter:drop-shadow(0 0 .6rem rgba(47,123,255,.7))}
+.right{display:flex;align-items:center;gap:2rem}
+.clock{font-size:2.2rem;font-weight:500;font-variant-numeric:tabular-nums}
+.power{width:3.8rem;height:3.8rem;border-radius:50%;border:.2rem solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);display:grid;place-items:center;transition:.2s}
+.power svg{width:1.9rem;height:1.9rem;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round}
+.power.focus{background:var(--blue);border-color:var(--blue2);box-shadow:0 0 1.6rem var(--blue);transform:scale(1.12)}
+.main{display:flex;min-height:0;overflow:hidden}
+.lanes{flex:1;min-width:0;overflow:hidden;padding:1rem 0}
+.details{flex:none;width:32rem;margin:1.2rem 4rem 1.2rem 1rem;padding:2rem;border-radius:1rem;background:rgba(0,0,0,.38);border:.1rem solid rgba(255,255,255,.14);overflow:hidden;animation:fi .4s}
+@keyframes fi{from{opacity:0;transform:translateX(1.5rem)}to{opacity:1;transform:none}}
+.dcover{width:13rem;aspect-ratio:3/4;border-radius:.8rem;display:flex;align-items:flex-end;padding:1rem;position:relative;overflow:hidden;font-weight:800;font-size:1.4rem;line-height:1.1;box-shadow:0 .6rem 2rem rgba(0,0,0,.6),0 0 1.6rem rgba(47,123,255,.5);margin-bottom:1.4rem}
+.dcover::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 45%,rgba(0,0,0,.65))}
+.dcover span{position:relative;z-index:1}
+.details h3{font-size:2rem;margin-bottom:.7rem}
+.details p{font-size:1.2rem;line-height:1.45;color:#d0d9ee;margin-bottom:1.3rem}
+.details dl{display:grid;grid-template-columns:auto 1fr;gap:.7rem 1.2rem;font-size:1.15rem}
+.details dt{color:var(--blue2);font-weight:600}
+.badge{display:inline-block;padding:.1rem .8rem;border-radius:2rem;font-weight:700;font-size:1.05rem;background:rgba(255,255,255,.14)}
+.badge.on{background:#1f9d55}
+.lane{padding-top:.8rem}
+.lane h2{font-size:1.7rem;font-weight:600;color:#fff;padding:0 4rem;letter-spacing:.03em}
+.row{display:flex;gap:1.6rem;overflow:hidden;padding:3rem 4rem;margin:-1.3rem 0}
+.row::after{content:"";flex:none;width:3rem}
+.card{flex:none;width:11.5rem;aspect-ratio:3/4;border-radius:.8rem;position:relative;overflow:hidden;padding:1rem;display:flex;align-items:flex-end;
+ font-weight:800;font-size:1.25rem;line-height:1.1;text-shadow:0 .1rem .5rem rgba(0,0,0,.6);box-shadow:0 .5rem 1.4rem rgba(0,0,0,.5);transition:transform .2s,box-shadow .2s;outline:.0rem solid transparent}
+.card::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 45%,rgba(0,0,0,.65))}
+.card span{position:relative;z-index:1}
+.card.focus{transform:scale(1.1);outline:.26rem solid var(--blue2);box-shadow:0 0 0 .1rem var(--blue),0 0 1.8rem rgba(47,123,255,.9)}
+footer{display:flex;justify-content:space-between;align-items:center;padding:1.2rem 4rem 1.8rem;border-top:.1rem solid rgba(255,255,255,.12);background:rgba(0,0,0,.35);font-size:1.25rem}
+.legend{display:flex;gap:2.4rem}.legend div{display:flex;align-items:center;gap:.7rem}
+.key{min-width:2.2rem;height:2.2rem;padding:0 .5rem;border-radius:.4rem;border:.12rem solid rgba(255,255,255,.6);display:inline-grid;place-items:center;font-size:1rem;font-weight:700}
+.btn{width:2.2rem;height:2.2rem;border-radius:50%;display:inline-grid;place-items:center;font-size:1.1rem;font-weight:800;color:#000}
+.A{background:#6dc04b}.B{background:#e5453c;color:#fff}.X{background:#3d8bfd;color:#fff}.Y{background:#f2c230}
+.dpad{background:#444;color:#fff;font-size:1rem}
+.conn{display:none;align-items:center;gap:.7rem;color:var(--blue2);font-weight:600}
+.conn i{width:.9rem;height:.9rem;border-radius:50%;background:#4cff8a;box-shadow:0 0 .8rem #4cff8a}
+body.pad .conn{display:flex}body.pad .kb{display:none}body:not(.pad) .gp{display:none}
+/* launch */
+#launch{position:fixed;inset:0;z-index:20;display:none;background:rgba(0,0,0,.45);backdrop-filter:blur(1.4rem);-webkit-backdrop-filter:blur(1.4rem);opacity:0;transition:opacity .45s}
+#launch.on{opacity:1}
+#clone{position:fixed;border-radius:.8rem;overflow:hidden;padding:1.4rem;display:flex;align-items:flex-end;font-weight:800;font-size:2.4rem;line-height:1.1;
+ transition:all .65s cubic-bezier(.2,.8,.2,1);box-shadow:0 1rem 4rem rgba(0,0,0,.7),0 0 4rem rgba(47,123,255,.5)}
+#clone::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 45%,rgba(0,0,0,.65))}
+#clone span{position:relative;z-index:1}
+#loading{position:fixed;left:0;right:0;top:78%;display:flex;flex-direction:column;align-items:center;gap:1.2rem;font-size:1.7rem;opacity:0;transition:opacity .4s .4s}
+#launch.on #loading{opacity:1}
+.spin{width:3.6rem;height:3.6rem;border-radius:50%;border:.35rem solid rgba(255,255,255,.2);border-top-color:var(--blue);animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+/* modal */
+#modal{position:fixed;inset:0;z-index:30;display:none;place-items:center;background:rgba(0,0,0,.6);backdrop-filter:blur(.8rem)}
+#modal.on{display:grid}
+.dlg{width:44rem;padding:3rem;border-radius:1.2rem;background:#0d1730;border:.1rem solid var(--blue);box-shadow:0 0 3rem rgba(47,123,255,.4);text-align:center}
+.dlg h3{font-size:2.2rem;margin-bottom:.8rem}.dlg p{font-size:1.4rem;color:#b9c6e6;margin-bottom:2.2rem}
+.dlg .btns{display:flex;gap:1.4rem;justify-content:center}
+.dlg button{font:inherit;font-size:1.4rem;color:#fff;padding:.9rem 2.4rem;border-radius:.6rem;border:.15rem solid rgba(255,255,255,.3);background:rgba(255,255,255,.08)}
+.dlg button.focus{background:var(--blue);border-color:var(--blue2);box-shadow:0 0 1.4rem var(--blue);transform:scale(1.07)}
+#off{position:fixed;inset:0;background:#000;z-index:40;display:none;place-items:center;color:#667;font-size:1.5rem}
+#toast{position:fixed;top:7.5rem;right:4rem;z-index:15;background:var(--blue);padding:.7rem 1.4rem;border-radius:.5rem;font-size:1.2rem;opacity:0;transition:opacity .3s}
+</style></head>
+<body class="">
+<div class="bg on" id="bg1"></div><div class="bg" id="bg2"></div><div class="shade"></div>
+<div id="app">
+<header>
+ <div class="title"><svg viewBox="0 0 24 24"><path d="M6.5 7h11A4.5 4.5 0 0 1 22 11.5v2.2c0 2-1.4 3.3-3 3.3-1.1 0-1.9-.5-2.6-1.4L15.2 14H8.8l-1.2 1.6c-.7.9-1.5 1.4-2.600 1.4-1.600 0-3-1.300-3-3.300v-2.200A4.500 4.500 0 0 1 6.500 7zM7 9.500v1H6v1.500h1v1h1.500v-1h1V10.500h-1v-1H7zm9.500.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm2.300 1.800a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>Games</div>
+ <div class="right"><div class="clock" id="clock">--:--</div>
+  <div class="power" id="power"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.400 0"/></svg></div></div>
+</header>
+<div class="main"><div class="lanes" id="lanes"></div><aside class="details" id="details"></aside></div>
+<footer>
+ <div class="legend kb"><div><span class="key">←↑↓→</span>Navigate</div><div><span class="key">Enter</span>Select</div><div><span class="key">Esc</span>Back</div><div><span class="key">P</span>Power</div></div>
+ <div class="legend gp"><div><span class="btn dpad">✥</span>Navigate</div><div><span class="btn A">A</span>Select</div><div><span class="btn B">B</span>Back</div><div><span class="btn Y">Y</span>Power</div></div>
+ <div class="conn"><i></i>Controller connected</div>
+</footer></div>
+<div id="launch"><div id="clone"><span></span></div><div id="loading"><div class="spin"></div><div id="ltxt"></div></div></div>
+<div id="modal"><div class="dlg"><h3>Power</h3><p>Do you want to power off the system?</p><div class="btns"><button id="mc">Cancel</button><button id="mo">Power Off</button></div></div></div>
+<div id="off">System is off — press any key to power on</div>
+<div id="toast">Controller connected (Ctrl+J)</div>
+<script>
+const DATA=[
+["Steam",[["Steam Big Picture","#0b2a55","#1b6fd1","#66c0f4"],["Hades","#5a0d0d","#d4452a","#ffb347"],["Hollow Knight","#0a0f1f","#3a4d8f","#9fb4ff"],["Portal 2","#1a1a1a","#e08a1e","#4fb8ff"],["Celeste","#2b1055","#d95a9d","#6fe0ff"],["Stardew Valley","#1f5a2a","#8fcf4a","#f2d45c"],["Cyberpunk 2077","#1a0b2e","#f6e82a","#00e5ff"]]],
+["Playstation 2",[["Shadow of the Colossus","#2a2f2a","#a8b08a","#e8e2c8"],["God of War II","#3b0a0a","#b3202a","#f0c36a"],["Okami","#f2ead0","#c8361f","#2a2a2a"],["Metal Gear Solid 3","#14240f","#4f7a2d","#c9d98a"],["Gran Turismo 4","#0b1a33","#2f6fd0","#e6e6e6"],["Final Fantasy X","#0a2a4a","#2aa7c9","#f2f2c0"]]],
+["Nintendo 64",[["Super Mario 64","#c8201f","#2a6fd6","#ffd23f"],["Ocarina of Time","#14472a","#6fcf5a","#f5d742"],["GoldenEye 007","#101010","#6a6f78","#d4af37"],["Banjo-Kazooie","#7a3a14","#e8a23a","#5cc4f0"],["Mario Kart 64","#d63a1f","#f2c230","#2f9be0"],["Star Fox 64","#0b1033","#3a56c4","#9be0ff"]]],
+["Wii U",[["Breath of the Wild","#2a6a8a","#a8d8c0","#f4f0c8"],["Splatoon","#6a1fd0","#ff6a2a","#c8ff2a"],["Mario Kart 8","#1a4fd6","#e8302a","#ffe24a"],["Super Mario 3D World","#d62a2a","#2ab0e8","#ffd23f"],["Bayonetta 2","#2a0a3a","#8a2ac8","#f2c0ff"],["Pikmin 3","#2a7a2a","#e8602a","#ffe08a"]]]];
+const g=(c)=>`linear-gradient(160deg,${c[1]},${c[2]})`;
+const cov=c=>`radial-gradient(circle at 75% 25%,${c[3]}88,transparent 55%),linear-gradient(160deg,${c[1]},${c[2]})`;
+const lanes=document.getElementById('lanes');const rows=[];
+DATA.forEach(([n,gs],li)=>{const l=document.createElement('div');l.className='lane';l.innerHTML=`<h2>${n}</h2>`;const r=document.createElement('div');r.className='row';
+ gs.forEach((c,i)=>{const d=document.createElement('div');d.className='card';d.style.background=cov(c);d.innerHTML=`<span>${c[0]}</span>`;d.onclick=()=>{setFocus(li,i);launch()};r.appendChild(d)});
+ l.appendChild(r);lanes.appendChild(l);rows.push([...r.children])});
+let F={l:0,i:0,power:false},mode='main',mf=0,last=null,bgs=[bg1,bg2],bi=0;
+function game(){return DATA[F.l][1][F.i]}
+function render(){document.querySelectorAll('.focus').forEach(e=>e.classList.remove('focus'));
+ power.classList.toggle('focus',F.power&&mode=='main');
+ if(!F.power){const el=rows[F.l][F.i];el.classList.add('focus');el.scrollIntoView({block:'center',inline:'center',behavior:'smooth'});setBg()}
+ if(mode=='modal')[mc,mo][mf].classList.add('focus')}
+const INFO={
+"Steam Big Picture":["Valve's couch-friendly interface for browsing, buying and launching your Steam library with a controller.","Valve","Dec 2012","Single player",1],
+"Hades":["Fight out of the Underworld as the immortal prince Zagreus in this fast, story-rich action roguelike.","Supergiant Games","Sep 17, 2020","Single player",0],
+"Hollow Knight":["Explore a vast, haunted insect kingdom in a hand-drawn action-adventure full of hard bosses.","Team Cherry","Feb 24, 2017","Single player",0],
+"Portal 2":["Solve mind-bending physics puzzles with the portal gun, alone or in a two-player co-op campaign.","Valve","Apr 19, 2011","Single & Multiplayer",1],
+"Celeste":["Help Madeline climb a mountain in a precise platformer about anxiety, courage and self-acceptance.","Maddy Makes Games","Jan 25, 2018","Single player",0],
+"Stardew Valley":["Inherit a run-down farm and build a new life: grow crops, raise animals and befriend the town.","ConcernedApe","Feb 26, 2016","Single & Multiplayer",1],
+"Cyberpunk 2077":["An open-world RPG set in Night City, where you chase a deadly implant that holds the key to immortality.","CD Projekt","Dec 10, 2020","Single player",0],
+"Shadow of the Colossus":["A lone hero must fell sixteen towering colossi across a vast, silent land to revive a girl.","Sony Computer Entertainment","Oct 18, 2005","Single player",0],
+"God of War II":["Kratos, the fallen Ghost of Sparta, takes on the gods of Olympus in a brutal action epic.","Sony Computer Entertainment","Mar 13, 2007","Single player",0],
+"Okami":["As the sun goddess Amaterasu, restore a cursed Japan with a magical celestial brush.","Capcom","Apr 20, 2006","Single player",0],
+"Metal Gear Solid 3":["Infiltrate Soviet jungles in 1964 in a tactical espionage adventure starring Naked Snake.","Konami","Nov 17, 2004","Single player",0],
+"Gran Turismo 4":["The driving simulator with over 700 cars, dozens of tracks and a deep career mode.","Sony Computer Entertainment","Feb 22, 2005","Single & Multiplayer",0],
+"Final Fantasy X":["Tidus is pulled into the world of Spira and joins a pilgrimage to defeat the monster Sin.","Square","Jul 19, 2001","Single player",0],
+"Super Mario 64":["Mario's first 3D adventure: leap into paintings to collect Power Stars in Peach's castle.","Nintendo","Jun 23, 1996","Single player",0],
+"Ocarina of Time":["Young Link travels through time to stop Ganondorf in this landmark 3D action-adventure.","Nintendo","Nov 21, 1998","Single player",0],
+"GoldenEye 007":["A classic first-person shooter based on the Bond film, famous for its 4-player split-screen.","Nintendo","Aug 25, 1997","Single & Multiplayer",0],
+"Banjo-Kazooie":["A bear and a bird collect Jiggies and Musical Notes to stop the witch Gruntilda.","Nintendo","Jun 29, 1998","Single player",0],
+"Mario Kart 64":["Race through 16 tracks with items and shortcuts, with 4-player split-screen battles.","Nintendo","Dec 14, 1996","Single & Multiplayer",0],
+"Star Fox 64":["Lead Star Fox through Lylat in an on-rails shooter with branching routes and voiced squadmates.","Nintendo","Apr 27, 1997","Single & Multiplayer",0],
+"Breath of the Wild":["Awaken in a ruined Hyrule and explore a huge open world with freedom to tackle it your way.","Nintendo","Mar 3, 2017","Single player",0],
+"Splatoon":["A colorful team shooter where you cover the map in ink and turn into a squid to swim through it.","Nintendo","May 28, 2015","Single & Multiplayer",0],
+"Mario Kart 8":["Anti-gravity racing with stunning HD visuals, new items and up to four players.","Nintendo","May 29, 2014","Single & Multiplayer",0],
+"Super Mario 3D World":["Mario, Luigi, Peach and Toad run and jump through inventive 3D levels, solo or together.","Nintendo","Nov 22, 2013","Single & Multiplayer",0],
+"Bayonetta 2":["The witch Bayonetta returns in a stylish, fast-paced action game with spectacular boss fights.","Nintendo","Oct 24, 2014","Single player",0],
+"Pikmin 3":["Command swarms of Pikmin to gather fruit and save a starving planet, with a co-op mode.","Nintendo","Jul 13, 2013","Single & Multiplayer",0]};
+function showDetails(c){const i=INFO[c[0]];if(!i)return;const d=document.getElementById('details'),n=d.cloneNode(false);
+ n.innerHTML=`<div class="dcover" style="background:${cov(c)}"><span>${c[0]}</span></div><h3>${c[0]}</h3><p>${i[0]}</p><dl><dt>Platform</dt><dd>${DATA[F.l][0]}</dd><dt>Publisher</dt><dd>${i[1]}</dd><dt>Release</dt><dd>${i[2]}</dd><dt>Players</dt><dd>${i[3]}</dd><dt>Network</dt><dd><span class="badge ${i[4]?'on':''}">${i[4]?'Online':'Offline'}</span></dd></dl>`;d.replaceWith(n)}
+function setBg(){const c=game();if(last===c)return;last=c;showDetails(c);const n=bgs[bi^=1],o=bgs[bi^1];n.style.background=cov(c)+','+g(c);n.classList.add('on');o.classList.remove('on')}
+function setFocus(l,i){F={l,i,power:false};render()}
+function move(dx,dy){
+ if(F.power){if(dy>0)F.power=false;render();return}
+ if(dy){const nl=F.l+dy;if(nl<0){F.power=true}else if(nl<rows.length){F.l=nl;F.i=Math.min(F.i,rows[nl].length-1)}}
+ if(dx)F.i=Math.max(0,Math.min(rows[F.l].length-1,F.i+dx));render()}
+function launch(){mode='launch';const el=rows[F.l][F.i],r=el.getBoundingClientRect(),c=game(),cl=document.getElementById('clone');
+ const L=document.getElementById('launch');cl.firstElementChild.textContent=c[0];ltxt.textContent=`Loading ${c[0]}...`;cl.style.background=cov(c);
+ Object.assign(cl.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px',transform:'none'});
+ L.style.display='block';requestAnimationFrame(()=>requestAnimationFrame(()=>{L.classList.add('on');
+  const h=innerHeight*.52,w=h*.75;Object.assign(cl.style,{left:(innerWidth-w)/2+'px',top:innerHeight*.14+'px',width:w+'px',height:h+'px'})}));
+ app.style.filter='blur(.8rem)'}
+function back(){const L=document.getElementById('launch'),cl=clone,r=rows[F.l][F.i].getBoundingClientRect();
+ Object.assign(cl.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});L.classList.remove('on');app.style.filter='';
+ setTimeout(()=>{L.style.display='none';mode='main'},450)}
+function openPower(){mode='modal';mf=0;modal.classList.add('on');render()}
+function closePower(){mode='main';modal.classList.remove('on');render()}
+function act(a){
+ if(mode=='off'){off.style.display='none';mode='main';return}
+ if(mode=='launch'){if(a=='back')back();return}
+ if(mode=='modal'){if(a=='left')mf=0;if(a=='right')mf=1;if(a=='back')return closePower();
+  if(a=='ok'){if(mf==0)closePower();else{modal.classList.remove('on');off.style.display='grid';mode='off'}}render();return}
+ if(a=='left')move(-1,0);if(a=='right')move(1,0);if(a=='up')move(0,-1);if(a=='down')move(0,1);
+ if(a=='power')openPower();
+ if(a=='ok'){F.power?openPower():launch()}}
+function pad(v){document.body.classList.toggle('pad',v);if(v){toast.style.opacity=1;setTimeout(()=>toast.style.opacity=0,1800)}}
+addEventListener('keydown',e=>{
+ if(e.ctrlKey&&e.key.toLowerCase()=='j'){e.preventDefault();pad(!document.body.classList.contains('pad'));return}
+ const m={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',Enter:'ok',' ':'ok',Escape:'back',Backspace:'back',p:'power',P:'power'}[e.key];
+ if(m||mode=='off'){e.preventDefault();act(m||'ok')}});
+// real gamepad support
+const prev={};addEventListener('gamepadconnected',()=>pad(true));addEventListener('gamepaddisconnected',()=>pad(false));
+(function poll(){const gp=(navigator.getGamepads?navigator.getGamepads():[])[0]||[...(navigator.getGamepads?navigator.getGamepads():[])].find(Boolean);
+ if(gp){const b=i=>gp.buttons[i]&&gp.buttons[i].pressed,ax=gp.axes;
+  const s={left:b(14)||ax[0]<-.6,right:b(15)||ax[0]>.6,up:b(12)||ax[1]<-.6,down:b(13)||ax[1]>.6,ok:b(0),back:b(1),power:b(3)};
+  for(const k in s){if(s[k]&&!prev[k]){if(!document.body.classList.contains('pad'))pad(true);act(k)}prev[k]=s[k]}}
+ requestAnimationFrame(poll)})();
+function tick(){const d=new Date();clock.textContent=d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}
+tick();setInterval(tick,1000);
+power.onclick=openPower;mc.onclick=()=>{mf=0;act('ok')};mo.onclick=()=>{mf=1;act('ok')};
+render();
+</script></body></html>
