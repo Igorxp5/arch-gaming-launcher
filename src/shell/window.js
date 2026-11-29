@@ -45,41 +45,74 @@ export function kioskWindowOptions(overrides = {}) {
 }
 
 /**
- * How long the launcher stays pinned above a running fullscreen game (ms).
- * Long enough for the window manager to restack it, short enough that the
- * launcher does not keep stealing focus while the dialog is open.
+ * Safety net for a lost `lower` (ms): if the renderer never reports the
+ * close-game dialog closed (crash, dropped socket), the launcher unpins
+ * itself after this long so it can never cover the game forever. The normal
+ * dialog path unpins explicitly and immediately via {@link lowerWindow}.
  */
-export const RAISE_PIN_MS = 250;
+export const RAISE_SAFETY_MS = 120_000;
+
+/** One safety timer per window; a re-raise replaces the pending unpin. */
+const pendingUnpins = new WeakMap();
 
 /**
- * Bring the launcher back above a running fullscreen game (U11b).
+ * Bring the launcher back above a running fullscreen game and KEEP it there
+ * until {@link lowerWindow} says otherwise (U11b, B02).
  *
- * The game owns the screen, so a plain `focus()` is not enough: the window is
- * pinned to the top, shown and focused, then unpinned shortly after. Every
- * call is tolerated on a fake/partial window (missing methods, already
+ * A plain `focus()` (and even a bare always-on-top toggle) does not restack
+ * an already-mapped window above a fullscreen one on gamescope/XWayland: only
+ * a window that is already pinned *as it gets mapped* is stacked on top. So
+ * the window is pinned, remapped (`hide` + `show`) and focused. It stays
+ * pinned — otherwise the game's next input re-raises it and hides the dialog
+ * again — with a long watchdog as the only automatic unpin.
+ *
+ * Every call is tolerated on a fake/partial window (missing methods, already
  * destroyed), and a destroyed window is a no-op.
  *
  * @param {any} win the launcher BrowserWindow (or a fake in tests)
- * @param {number} [pinMs] how long to stay always-on-top
+ * @param {number} [safetyMs] watchdog delay for a lost `lower`
  * @returns {boolean} whether the window was raised
  */
-export function raiseWindow(win, pinMs = RAISE_PIN_MS) {
+export function raiseWindow(win, safetyMs = RAISE_SAFETY_MS) {
   if (win === null || win === undefined) return false;
   if (typeof win.isDestroyed === 'function' && win.isDestroyed()) return false;
 
-  // Pin before showing: on Linux the window manager only stacks a window
-  // above a fullscreen one when it is already on top as it gets mapped.
+  // Pin before remapping: the window must already be on top as it maps.
   win.setAlwaysOnTop?.(true);
+  win.hide?.();
   win.show?.();
   win.focus?.();
 
+  const previous = pendingUnpins.get(win);
+  if (previous !== undefined) clearTimeout(previous);
   const release = setTimeout(() => {
-    if (typeof win.isDestroyed === 'function' && win.isDestroyed()) return;
-    win.setAlwaysOnTop?.(false);
-  }, pinMs);
-  // Never keep the shell alive just for the unpin.
+    pendingUnpins.delete(win);
+    lowerWindow(win);
+  }, safetyMs);
+  // Never keep the shell alive just for the watchdog.
   release.unref?.();
+  pendingUnpins.set(win, release);
 
+  return true;
+}
+
+/**
+ * Release the always-on-top pin {@link raiseWindow} applied, handing the
+ * screen back to the game. A no-op on a destroyed or partial window.
+ *
+ * @param {any} win the launcher BrowserWindow (or a fake in tests)
+ * @returns {boolean} whether the window was lowered
+ */
+export function lowerWindow(win) {
+  if (win === null || win === undefined) return false;
+  if (typeof win.isDestroyed === 'function' && win.isDestroyed()) return false;
+
+  const pending = pendingUnpins.get(win);
+  if (pending !== undefined) {
+    clearTimeout(pending);
+    pendingUnpins.delete(win);
+  }
+  win.setAlwaysOnTop?.(false);
   return true;
 }
 

@@ -6,7 +6,8 @@
  * (the composition layer owns store-mode changes like closing the launch
  * overlay on `game_started`), controller list, toasts — and routes
  * `controller_input` presses/repeats into `NavigationService` so gamepad
- * input navigates through the SAME focus machine as the keyboard.
+ * input navigates through the SAME focus machine as the keyboard — except
+ * while a game runs, where only the close-game dialog may be driven (B01).
  * Exposes the boot action (`loadGames`) plus `refreshGames`, which the
  * reconnect watcher also uses: after the socket has been up, dropped and
  * come back up, the catalog is re-requested exactly once per reconnect.
@@ -29,6 +30,7 @@ export class BridgeService {
   constructor() {
     this.ws.events$.subscribe((event) => this.applyEvent(event));
     this.watchReconnects();
+    this.watchCloseDialogPin();
   }
 
   /** Connect the socket and request the catalog — exactly once per boot. */
@@ -65,6 +67,21 @@ export class BridgeService {
       if (connected && everConnected && !wasConnected) void this.refreshGames();
       wasConnected = connected;
       if (connected) everConnected = true;
+    });
+  }
+
+  /**
+   * Keep the shell's always-on-top pin in sync with the close-game dialog:
+   * `game_menu_requested` raises (see `applyEvent`), and leaving `closing` —
+   * whatever the route (cancel, confirm, the game exiting on its own) — must
+   * release the pin again, or the launcher covers the game forever (B02).
+   */
+  private watchCloseDialogPin(): void {
+    let open = false;
+    effect(() => {
+      const isOpen = this.store.mode() === 'closing';
+      if (open && !isOpen) lowerShellWindow();
+      open = isOpen;
     });
   }
 
@@ -110,6 +127,14 @@ export class BridgeService {
         break;
       case 'controller_input':
         this.store.setControllerInput(event.payload);
+        // While a game runs, the gamepad belongs to the GAME: the launcher is
+        // hidden behind it, and letting the same presses drive the invisible
+        // UI once reached the power dialog through an ordinary in-game button
+        // sequence and shut the machine down (B01 regression). The only
+        // launcher surface a pad may drive during a game is the close-game
+        // dialog; the Menu press itself is decided server-side and arrives
+        // as `game_menu_requested`, so dropping it here is safe.
+        if (this.store.runningGameId() !== null && this.store.mode() !== 'closing') break;
         // Presses AND repeats navigate (held D-pad auto-repeat); release
         // phases are ignored, mirroring keydown-only keyboard input.
         if (event.payload.phase !== 'release') {
@@ -154,8 +179,24 @@ function describeError(err: unknown): string {
  * guarded, structural access: the dialog itself does not depend on it.
  */
 function raiseShellWindow(): void {
-  const bridge = (window as { __GL_BRIDGE?: { raise?: () => void } }).__GL_BRIDGE;
-  bridge?.raise?.();
+  shellBridge()?.raise?.();
+}
+
+/**
+ * Ask the shell to release that pin again (`shell:lower`) once the close-game
+ * dialog is gone, so the game is visible and unpin-covered again.
+ */
+function lowerShellWindow(): void {
+  shellBridge()?.lower?.();
+}
+
+interface ShellBridgeLike {
+  raise?: () => void;
+  lower?: () => void;
+}
+
+function shellBridge(): ShellBridgeLike | undefined {
+  return (window as { __GL_BRIDGE?: ShellBridgeLike }).__GL_BRIDGE;
 }
 
 /** Format a run time as `45s` or `2m 03s`. */

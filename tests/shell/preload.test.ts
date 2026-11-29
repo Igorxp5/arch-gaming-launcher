@@ -15,6 +15,7 @@ interface Bridge {
   wsUrl: string | null;
   quit: () => void;
   raise: () => void;
+  lower: () => void;
 }
 
 const PRELOAD_URL = new URL('../../src/shell/preload.js', import.meta.url);
@@ -63,10 +64,10 @@ function runPreload(
 const bridgeOf = (run: RunResult): Bridge => run.exposed['__GL_BRIDGE'] as Bridge;
 
 describe('preload bridge', () => {
-  it('exposes only __GL_BRIDGE with wsUrl, quit and raise, and needs nothing but electron', () => {
+  it('exposes only __GL_BRIDGE with wsUrl, quit, raise and lower, and needs nothing but electron', () => {
     const run = runPreload({ GAMELAUNCHER_WS_PORT: '41234' }, '');
     expect(Object.keys(run.exposed)).toEqual(['__GL_BRIDGE']);
-    expect(Object.keys(bridgeOf(run)).sort()).toEqual(['quit', 'raise', 'wsUrl']);
+    expect(Object.keys(bridgeOf(run)).sort()).toEqual(['lower', 'quit', 'raise', 'wsUrl']);
     expect(run.requiredModules).toEqual(['electron']);
   });
 
@@ -106,5 +107,12 @@ describe('preload bridge', () => {
     bridgeOf(run).raise();
     bridgeOf(run).raise();
     expect(run.sent).toEqual(['shell:raise', 'shell:raise', 'shell:raise']);
+  });
+
+  it('lower() is an intent sent over IPC and does not touch the raise channel', () => {
+    const run = runPreload({ GAMELAUNCHER_WS_PORT: '1' }, '');
+    bridgeOf(run).lower();
+    bridgeOf(run).lower();
+    expect(run.sent).toEqual(['shell:lower', 'shell:lower']);
   });
 });

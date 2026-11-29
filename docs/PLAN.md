@@ -24,7 +24,7 @@ Last updated: 2026-11-29
 - Configuration: `config/games.yaml` and `config/launcher.yaml` are local-only and gitignored; `config/games.yaml.example` and `config/launcher.yaml.example` are committed.
 - Runtime config precedence: environment variables override `config/launcher.yaml`, which overrides built-in defaults. A missing `launcher.yaml` uses defaults; a malformed one is a clear startup error.
 - Controller allowlisting: `launcher.yaml` may define device match rules. Empty/omitted `allow` accepts every joystick (fail-open); when rules exist, non-matching devices are fully ignored — no events, no UI trace.
-- In-game quit: js button 9 (Start/Menu) maps to the new semantic action `menu`. While a game runs, a `menu` press makes the server emit `game_menu_requested`; the UI raises the launcher window (shell bridge) and shows a Cancel / Close Game dialog. Confirming sends `close_game { confirm: true }`; the game is killed and `game_closed` follows. With no game running, `menu` does nothing.
+- In-game quit: js button 9 (Start/Menu) maps to the new semantic action `menu`. While a game runs, a `menu` press makes the server emit `game_menu_requested`; the UI raises the launcher window (shell bridge) and shows a Cancel / Close Game dialog. Confirming sends `close_game { confirm: true }`; the game is killed and `game_closed` follows. With no game running, `menu` does nothing. While the dialog is open the gamepad drives ONLY the dialog; with a game running and no dialog, gamepad input is dropped (B01) so the hidden UI can never be driven — and never reach the power dialog — behind the game. The launcher window stays pinned always-on-top while the dialog is open and is unpinned again (`shell:lower`) when it closes (B02).
 - Commits: Conventional Commits.
 
 ## Parallel tracks
@@ -35,6 +35,7 @@ Last updated: 2026-11-29
 - **Shell/integration**: U09
 - **Final gate**: U10
 - **Feature: quit in game**: C1 → S8 ∥ U11, U11b (shell, independent of C1)
+- **Bugfixes (field report: mid-game power-off)**: B01, B02
 
 ## Dependency graph
 
@@ -80,6 +81,8 @@ U07 ──> U08 ─────────────────────�
 | S8 | Server | `close_game` action and menu-request detection | C1 | done |
 | U11 | UI | Close-game dialog driven by `game_menu_requested` | C1 | done |
 | U11b | Shell | Raise the launcher window through the preload bridge | U09 | done |
+| B01 | Bugfix | Gamepad input must not drive the hidden UI while a game runs | S8, U11 | done |
+| B02 | Bugfix | Close-game dialog stays invisible below the game (raise pin drops) | U11b | done |
 
 ## Parallel waves
 
@@ -95,6 +98,7 @@ U07 ──> U08 ─────────────────────�
 10. U10
 11. C1
 12. S8, U11, U11b
+13. B01, B02
 
 A wave is only a suggestion: a task may start as soon as its own dependencies are `done`.
 
@@ -699,3 +703,71 @@ SIGTERM", which is how the server always terminates a game.
 - `npm test` and `npm run typecheck` pass.
 
 **Commit**: `feat(shell): raise the launcher window through the preload bridge`
+
+### B01 — Gamepad input must not drive the hidden UI while a game runs
+
+**Field report**: on the gamebox the container powered off mid-game. The launcher
+server reads the controller without an exclusive grab, so while a fullscreen game
+ran, every mapped pad button ALSO drove the launcher UI hidden behind the game:
+an ordinary in-game button sequence could walk onto the power button, open the
+power dialog, focus the shutdown option and confirm it — `shutdown` →
+`systemctl poweroff` (launcher log: `shutdown scheduled in 1500ms`).
+
+**Deliverables**
+
+- `src/ui/app/core/bridge.service.ts`: `controller_input` is stored for display
+  but no longer routed into `NavigationService` while `runningGameId` is set and
+  the focus machine is not in `closing`. The close-game dialog (and the Menu
+  press itself, decided server-side as `game_menu_requested`) remain the only
+  launcher surfaces a pad may touch during a game. The keyboard door stays fully
+  live as the escape hatch.
+
+**Verification**
+
+- Regression test: with a running game, the exact sequence `up ok right ok
+  power back` leaves `main` mode and focus untouched; the power dialog is
+  unreachable from the pad.
+- With no game running the pad behaves exactly as before; while `closing` the
+  pad drives the dialog (right/ok/back); keyboard behavior is unchanged.
+- `npm test` and `npm run typecheck` pass.
+
+**Commit**: shipped together with B02 as
+`fix(ui,shell): stop mid-game power-offs and keep the close dialog visible`
+
+### B02 — Close-game dialog stays invisible below the game
+
+**Field report**: pressing Menu in-game never showed the dialog. The old raise
+unpinned after 250 ms (the game's next input re-raised it above the launcher),
+and an always-on-top change on an already-mapped window does not restack it
+above a fullscreen client on gamescope/XWayland.
+
+**Deliverables**
+
+- `src/shell/window.js`: `raiseWindow` now pins, REMAPS (`hide` + `show`, so the
+  window is already pinned when it maps) and focuses, and STAYS pinned; a long
+  watchdog (`RAISE_SAFETY_MS`) is the fallback for a lost `lower`. New
+  `lowerWindow` releases the pin and cancels the watchdog; re-raise replaces the
+  pending watchdog. `RAISE_PIN_MS` is gone.
+- `src/shell/ipc-main.js`: `LOWER_CHANNEL = 'shell:lower'` forwarded to
+  `onLower` with the same primary-window guard; disposer removes all channels.
+- `src/shell/preload.js` + `src/ui/main.ts`: the frozen bridge gains `lower()`.
+- `src/shell/main.js`: wires `onLower: () => lowerWindow(window)`.
+- `src/ui/app/core/bridge.service.ts`: an effect watches the machine mode and
+  calls `__GL_BRIDGE.lower()` on every `closing` → any-other-mode transition
+  (cancel, confirm or the game exiting on its own), so the launcher never keeps
+  covering the game.
+
+**Verification**
+
+- Shell tests: pin → hide → show → focus order, no unpin before the watchdog,
+  explicit `lowerWindow` unpins and cancels it, re-raise keeps exactly one
+  watchdog, destroyed/partial windows are no-ops; `shell:lower` forwarded only
+  from the primary window; preload exposes `lower` and sends the channel.
+- Bridge tests: leaving `closing` (game exit or pad cancel) calls `lower()`
+  exactly once; while `closing` no `lower()` fires.
+- Real-hardware check (gamescope/TV): Menu in-game shows the dialog above the
+  game and keeps showing it until dismissed.
+- `npm test`, `npm run typecheck` and `npm run build` pass.
+
+**Commit**: shipped together with B01 as
+`fix(ui,shell): stop mid-game power-offs and keep the close dialog visible`

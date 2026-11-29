@@ -11,6 +11,7 @@
  *     wsUrl: string | null,
  *     quit(): void,
  *     raise(): void,
+ *     lower(): void,
  *   }
  *
  *  - `wsUrl` — the WebSocket URL of the launcher server. Primary source is the
@@ -22,8 +23,10 @@
  *    terminate the shell (and with it the server child). The renderer keeps no
  *    process or file access of its own.
  *  - `raise()` — an intent to bring the launcher window back above a running
- *    fullscreen game (U11b). The main process decides what "raise" means; the
- *    renderer gets no window control.
+ *    fullscreen game (U11b, B02). The main process decides what "raise" means;
+ *    the renderer gets no window control.
+ *  - `lower()` — the counterpart of `raise()`: release the always-on-top pin
+ *    once the close-game dialog is gone, handing the screen back to the game.
  */
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -32,6 +35,9 @@ const QUIT_CHANNEL = 'shell:quit';
 
 /** IPC channel the main process listens on for a raise request. */
 const RAISE_CHANNEL = 'shell:raise';
+
+/** IPC channel the main process listens on for a lower request. */
+const LOWER_CHANNEL = 'shell:lower';
 
 /**
  * Derive the WS URL from a location search string (`?ws=host:port`,
@@ -66,4 +72,5 @@ contextBridge.exposeInMainWorld('__GL_BRIDGE', Object.freeze({
   wsUrl: wsUrl(),
   quit: () => ipcRenderer.send(QUIT_CHANNEL),
   raise: () => ipcRenderer.send(RAISE_CHANNEL),
+  lower: () => ipcRenderer.send(LOWER_CHANNEL),
 }));

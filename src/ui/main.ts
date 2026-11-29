@@ -10,6 +10,8 @@ interface ShellBridge {
   readonly quit: () => void;
   /** Bring the launcher window back above a fullscreen game (U11b). */
   readonly raise?: () => void;
+  /** Release that always-on-top pin again (B02). */
+  readonly lower?: () => void;
 }
 
 declare global {

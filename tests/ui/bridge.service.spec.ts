@@ -6,6 +6,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildEventEnvelope, type ErrorCode } from '../../src/contracts';
 import { BridgeService } from '../../src/ui/app/core/bridge.service';
+import { KeyboardService } from '../../src/ui/app/core/keyboard.service';
 import { LauncherStore } from '../../src/ui/app/core/launcher-store';
 import { WsClientService } from '../../src/ui/app/core/ws-client.service';
 import { FakeWsClient, makeController, makeListGamesResult } from './fakes';
@@ -126,8 +127,66 @@ describe('BridgeService', () => {
     expect(store.lastControllerInput()).toEqual({ index: 0, action: 'right', phase: 'press' });
   });
 
+  describe('gamepad gating while a game runs (B01 regression)', () => {
+    const pad = (action: string): void =>
+      ws.eventsSubject.next(
+        buildEventEnvelope('controller_input', { index: 0, action, phase: 'press' } as never),
+      );
+
+    it('drops gamepad input while a game runs: the hidden UI cannot reach the power dialog', () => {
+      // Regression: an ordinary in-game button sequence drove the launcher
+      // hidden behind the fullscreen game and scheduled a real power-off.
+      store.setCatalog(makeListGamesResult());
+      store.setRunningGameId('steam/hades');
+
+      pad('up'); // would focus the power button
+      pad('ok'); // would open the power dialog
+      pad('right'); // would focus the shutdown option
+      pad('ok'); // would power off
+      pad('power');
+      pad('back');
+
+      expect(store.mode()).toBe('main');
+      expect(store.focus()).toMatchObject({ lane: 0, gameIndex: 0, powerFocus: false });
+    });
+
+    it('routes gamepad input while no game runs (unchanged behavior)', () => {
+      store.setCatalog(makeListGamesResult());
+
+      pad('up');
+
+      expect(store.focus().powerFocus).toBe(true);
+    });
+
+    it('drives the close-game dialog while the game runs', () => {
+      store.setRunningGameId('steam/hades');
+      ws.eventsSubject.next(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+      expect(store.mode()).toBe('closing');
+
+      pad('right');
+      expect(store.focus().dialogFocus).toBe('confirm');
+
+      pad('back'); // cancel returns to main...
+      expect(store.mode()).toBe('main');
+
+      // ...but further pad input is gated again immediately.
+      pad('up');
+      expect(store.focus().powerFocus).toBe(false);
+    });
+
+    it('keeps the keyboard door untouched by the gate (escape hatch)', () => {
+      // The gate sits in the controller_input path only; keyboard presses are
+      // routed by NavigationService straight from KeyboardService. Drive the
+      // keyboard door and assert a running game does not stop it from
+      // reaching the focus machine.
+      store.setRunningGameId('steam/hades');
+      TestBed.inject(KeyboardService).dispatch('up');
+      expect(store.focus().powerFocus).toBe(true);
+    });
+  });
+
   describe('game_menu_requested (in-game quit)', () => {
-    type BridgeShim = { __GL_BRIDGE?: { raise?: () => void } };
+    type BridgeShim = { __GL_BRIDGE?: { raise?: () => void; lower?: () => void } };
     const target = window as unknown as BridgeShim;
     let previous: BridgeShim['__GL_BRIDGE'] | undefined;
 
@@ -175,6 +234,48 @@ describe('BridgeService', () => {
       store.setMode('off');
       ws.eventsSubject.next(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
       expect(store.mode()).toBe('closing');
+    });
+
+    it('releases the shell pin when the dialog closes on its own (B02)', () => {
+      const raise = vi.fn();
+      const lower = vi.fn();
+      target.__GL_BRIDGE = { raise, lower };
+      store.setRunningGameId('steam/hades');
+
+      ws.eventsSubject.next(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+      TestBed.flushEffects();
+      expect(store.mode()).toBe('closing');
+      expect(lower).not.toHaveBeenCalled();
+
+      // The game exits by itself: the dialog is dismissed and the launcher
+      // must stop covering the (now gone) game / never stay pinned.
+      ws.eventsSubject.next(
+        buildEventEnvelope('game_closed', {
+          gameId: 'steam/hades',
+          exitCode: 0,
+          signal: null,
+          durationMs: 1000,
+        }),
+      );
+      TestBed.flushEffects();
+
+      expect(store.mode()).toBe('main');
+      expect(lower).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases the shell pin when the dialog is cancelled with the pad', () => {
+      const lower = vi.fn();
+      target.__GL_BRIDGE = { raise: vi.fn(), lower };
+      store.setRunningGameId('steam/hades');
+
+      ws.eventsSubject.next(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+      TestBed.flushEffects();
+      ws.eventsSubject.next(
+        buildEventEnvelope('controller_input', { index: 0, action: 'back', phase: 'press' }),
+      );
+      expect(store.mode()).toBe('main');
+      TestBed.flushEffects();
+      expect(lower).toHaveBeenCalledTimes(1);
     });
   });
 

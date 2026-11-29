@@ -26,7 +26,7 @@ import { attachAppProtocol, buildUiUrl, registerAppSchemePrivileges } from './ap
 import { forwardedEnv } from './forwarded-env.js';
 import { registerShellIpc } from './ipc-main.js';
 import { ServerProcess } from './server-process.js';
-import { createKioskWindow, raiseWindow } from './window.js';
+import { createKioskWindow, lowerWindow, raiseWindow } from './window.js';
 
 const shellDir = path.dirname(fileURLToPath(import.meta.url));
 /** Repo root: works for `electron src/shell/main.js` (dev and production). */
@@ -142,13 +142,14 @@ async function run() {
     { uiDir, getAssetsDir: () => serverProcess?.info?.assetsDir ?? '' },
   );
 
-  // Renderer quit/raise requests (preload bridge) are handled here, in the
-  // main process — the renderer itself can do nothing but ask.
+  // Renderer quit/raise/lower requests (preload bridge) are handled here, in
+  // the main process — the renderer itself can do nothing but ask.
   registerShellIpc({
     ipcMain,
     getMainWindow: () => window,
     onQuit: quitApp,
     onRaise: () => raiseWindow(window),
+    onLower: () => lowerWindow(window),
   });
 
   serverProcess = new ServerProcess({
