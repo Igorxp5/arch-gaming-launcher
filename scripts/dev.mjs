@@ -1,57 +1,58 @@
 #!/usr/bin/env node
 /**
- * Minimal development runner:
- *  - Angular dev server for the UI (`ng serve`)
- *  - esbuild watch bundle + auto-restart of the server stub
+ * Development runner for the Electron shell (U09).
  *
- * U09 will replace this with the Electron shell flow (`npm run dev`
- * launching Electron against a dev or built UI).
+ *   npm run dev                     build server + UI, launch the kiosk shell
+ *   npm run dev -- --windowed       extra args after `--` go to Electron
+ *   GAMELAUNCHER_WINDOWED=1 npm run dev   no fullscreen/kiosk (desktop dev)
+ *   GAMELAUNCHER_DRY_RUN=1 npm run dev    the server never spawns real games
+ *   GAMELAUNCHER_CONFIG=... npm run dev   point at another launcher.yaml
+ *
+ * The Electron main process (`src/shell/main.js`) spawns the server child and
+ * reads its ready handshake; this script only builds and supervises Electron.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
+const require = createRequire(import.meta.url);
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
-// Build the server bundle once so `node --watch` below has a file to load.
-const initialBuild = spawnSync(npm, ['run', 'build:server'], {
-  stdio: 'inherit',
-  shell: false,
-});
-if (initialBuild.status !== 0) {
-  process.exit(initialBuild.status ?? 1);
-}
+const extraArgs = process.argv.slice(2);
 
-const children = [
-  spawn(npm, ['run', 'build:server', '--', '--watch'], {
-    stdio: 'inherit',
-    shell: false,
-  }),
-  spawn('node', ['--watch', 'dist/server/main.js'], {
-    stdio: 'inherit',
-    shell: false,
-  }),
-  spawn(npm, ['run', 'build:ui', '--', '--watch'], {
-    stdio: 'inherit',
-    shell: false,
-  }),
-];
-
-function shutdown() {
-  for (const child of children) {
-    if (!child.killed) {
-      child.kill('SIGTERM');
-    }
+// Fresh bundles: the shell loads dist/ui/browser and dist/server/main.js.
+for (const script of ['build:ui', 'build:server']) {
+  const result = spawnSync(npm, ['run', script], { cwd: repoRoot, stdio: 'inherit' });
+  if (result.status !== 0) {
+    process.exit(result.status ?? 1);
   }
-  process.exit(0);
 }
 
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
-
-for (const child of children) {
-  child.on('exit', (code) => {
-    if (code !== 0 && code !== null) {
-      shutdown();
-    }
-  });
+// The `electron` package exports the path to its binary.
+let electronBin;
+try {
+  electronBin = require('electron');
+} catch {
+  console.error('electron is not installed — run `npm install` first.');
+  process.exit(1);
 }
+
+const child = spawn(electronBin, [path.join(repoRoot, 'src', 'shell', 'main.js'), ...extraArgs], {
+  cwd: repoRoot,
+  stdio: 'inherit',
+  env: process.env,
+});
+
+const forward = (signal) => {
+  if (!child.killed) child.kill(signal);
+};
+process.on('SIGINT', () => forward('SIGINT'));
+process.on('SIGTERM', () => forward('SIGTERM'));
+
+child.on('exit', (code, signal) => {
+  if (signal !== null) process.kill(process.pid, signal);
+  else process.exit(code ?? 0);
+});

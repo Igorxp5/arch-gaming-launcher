@@ -38,6 +38,13 @@ export default defineConfig({
           include: ['tests/contracts/**/*.test.ts'],
         },
       },
+      {
+        test: {
+          name: 'shell',
+          environment: 'node',
+          include: ['tests/shell/**/*.test.ts'],
+        },
+      },
     ],
   },
 });
