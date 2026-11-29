@@ -71,8 +71,10 @@ export function registerAppSchemePrivileges(protocol) {
 }
 
 /**
- * URL the shell loads so the renderer learns the real WS port: the `ws` query
- * parameter is read by `src/ui/main.ts` and fed to the `SOCKET_URL` token.
+ * URL the shell loads. The bound port is ALSO passed here as the `ws` query
+ * parameter — the sandboxed preload (`preload.js`) uses it as a fallback
+ * source when `GAMELAUNCHER_WS_PORT` is unavailable. The renderer itself never
+ * reads the URL: it only sees `window.__GL_BRIDGE`.
  *
  * @param {number} port
  * @param {string} [host]

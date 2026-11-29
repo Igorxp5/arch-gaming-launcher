@@ -1,11 +1,10 @@
 /**
  * The fullscreen kiosk window (U09).
  *
- * Renderer hardening: `contextIsolation: true`, `nodeIntegration: false`,
- * `sandbox: true` and NO preload script. The WS port reaches the renderer
- * through the `?ws=` query parameter of the `app://ui/index.html` URL (see
- * `buildUiUrl` in `app-protocol.js` and `src/ui/main.ts`) — one channel, no
- * bridge to keep in sync, and the renderer stays a pure WS client.
+ * Renderer hardening: `contextIsolation: true`, `sandbox: true` and a
+ * read-only preload (`preload.js`, U09b) that exposes the frozen
+ * `window.__GL_BRIDGE` with the server WS URL and a quit intent. The renderer
+ * gets no Node.js access at all: no `nodeIntegration`, no direct IPC.
  *
  * `GAMELAUNCHER_WINDOWED=1` (or `{ kiosk: false }`) disables kiosk/fullscreen
  * for development on a desktop session.
@@ -20,11 +19,11 @@ export const WINDOWED_ENV_VAR = 'GAMELAUNCHER_WINDOWED';
  * BrowserWindow options for the launcher: frameless, fullscreen, hidden until
  * `ready-to-show` so the user never sees a blank flash.
  *
- * @param {{ kiosk?: boolean, width?: number, height?: number }} [overrides]
+ * @param {{ kiosk?: boolean, preload?: string | null, width?: number, height?: number }} [overrides]
  */
 export function kioskWindowOptions(overrides = {}) {
   const kiosk = overrides.kiosk ?? process.env[WINDOWED_ENV_VAR] !== '1';
-  const { kiosk: _kiosk, width, height, ...rest } = overrides;
+  const { kiosk: _kiosk, preload = null, width, height, ...rest } = overrides;
   return {
     frame: false,
     fullscreen: kiosk,
@@ -39,6 +38,7 @@ export function kioskWindowOptions(overrides = {}) {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      ...(preload ? { preload } : {}),
     },
     ...rest,
   };
@@ -48,7 +48,7 @@ export function kioskWindowOptions(overrides = {}) {
  * Create (but do not force-show) the kiosk window. It becomes visible on
  * `ready-to-show`.
  *
- * @param {{ url?: string | null, kiosk?: boolean, width?: number, height?: number }} [options]
+ * @param {{ url?: string | null, preload?: string | null, kiosk?: boolean, width?: number, height?: number }} [options]
  * @returns {import('electron').BrowserWindow}
  */
 export function createKioskWindow({ url = null, ...overrides } = {}) {

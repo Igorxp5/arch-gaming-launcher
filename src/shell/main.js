@@ -7,8 +7,11 @@
  *  3. spawn the launcher server (`dist/server/main.js`, cwd = repo root,
  *     `GAMELAUNCHER_PORT=0`) and await its `GAMELAUNCHER_READY` handshake;
  *  4. register the `app://` router with the assets dir from the handshake;
- *  5. open the fullscreen window loading `app://ui/index.html?ws=<port>`;
- *  6. on quit (window closed or app quit) terminate the server child.
+ *  5. open the fullscreen window loading `app://ui/index.html`, exposing the
+ *     bound port to the renderer through the sandboxed preload bridge
+ *     (`window.__GL_BRIDGE`, fed by `GAMELAUNCHER_WS_PORT`);
+ *  6. on quit (window closed, `__GL_BRIDGE.quit()`, app quit) terminate the
+ *     server child.
  *
  * The shell is a supervisor only: it never reads game data and never bypasses
  * the WebSocket contract (AGENTS.md §8).
@@ -17,9 +20,10 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { app, dialog, protocol } from 'electron';
+import { app, dialog, ipcMain, protocol } from 'electron';
 
 import { attachAppProtocol, buildUiUrl, registerAppSchemePrivileges } from './app-protocol.js';
+import { registerShellIpc } from './ipc-main.js';
 import { ServerProcess } from './server-process.js';
 import { createKioskWindow } from './window.js';
 
@@ -28,6 +32,11 @@ const shellDir = path.dirname(fileURLToPath(import.meta.url));
 export const repoRoot = path.resolve(shellDir, '..', '..');
 export const uiDir = path.join(repoRoot, 'dist', 'ui', 'browser');
 export const serverEntry = path.join(repoRoot, 'dist', 'server', 'main.js');
+/** Sandboxed preload exposing `window.__GL_BRIDGE` (see `preload.js`). */
+export const preloadPath = path.join(shellDir, 'preload.js');
+
+/** Env var carrying the bound WS port into the preload bridge. */
+const WS_PORT_ENV_VAR = 'GAMELAUNCHER_WS_PORT';
 
 const logger = {
   /* eslint-disable no-console */
@@ -67,9 +76,13 @@ function showFatalError(title, error) {
 
 /** Load (or reload) the UI for the freshly bound server port. */
 function openUi(info) {
+  // The preload bridge reads this (preloads inherit the main env), so the
+  // renderer learns the real port before any renderer script runs.
+  process.env[WS_PORT_ENV_VAR] = String(info.port);
+
   const url = buildUiUrl(info.port);
   if (window === null || window.isDestroyed()) {
-    window = createKioskWindow({ url });
+    window = createKioskWindow({ url, preload: preloadPath });
     window.once('closed', () => {
       window = null;
     });
@@ -88,8 +101,9 @@ function openUi(info) {
 
 /**
  * Headless verification hook (`GAMELAUNCHER_SMOKE=1`, for U10): wait until the
- * renderer has rendered the `list_games` result, report the card count and
- * quit — which must also terminate the server child.
+ * renderer has rendered the `list_games` result, report the card count and the
+ * port the preload bridge exposed, then quit — which must also terminate the
+ * server child.
  */
 async function smokeCheck(target) {
   const deadline = Date.now() + 15_000;
@@ -101,8 +115,18 @@ async function smokeCheck(target) {
     if (cards > 0) break;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  logger.info(`smoke: ${cards} game card(s) rendered over app:// + ws`);
-  quitApp();
+  const bridgeUrl = await target.webContents.executeJavaScript(
+    "window.__GL_BRIDGE ? String(window.__GL_BRIDGE.wsUrl) : '<no bridge>'",
+  );
+  logger.info(`smoke: ${cards} game card(s) rendered; bridge wsUrl=${bridgeUrl}`);
+  // Quit through the bridge when it exists: that also proves the
+  // renderer → main quit intent terminates the app and the server child.
+  const via = await target.webContents.executeJavaScript(
+    'window.__GL_BRIDGE && typeof window.__GL_BRIDGE.quit === "function"' +
+      ' ? (window.__GL_BRIDGE.quit(), "bridge") : "main"',
+  );
+  logger.info(`smoke: quitting via ${via}`);
+  if (via !== 'bridge') quitApp();
 }
 
 function quitApp() {
@@ -129,6 +153,10 @@ async function run() {
     { protocol },
     { uiDir, getAssetsDir: () => serverProcess?.info?.assetsDir ?? '' },
   );
+
+  // Renderer quit requests (preload bridge) are handled here, in the main
+  // process — the renderer itself can do nothing but ask.
+  registerShellIpc({ ipcMain, getMainWindow: () => window, onQuit: quitApp });
 
   serverProcess = new ServerProcess({
     serverEntry,
