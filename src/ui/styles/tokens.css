@@ -1,12 +1,15 @@
 /* Design tokens — colors, type and spacing shared by all components.
    Values mirror docs/UI_REFERENCE.html; U03–U05 extend this set. */
 :root {
-  --color-bg: #101216;
+  /* Reference `html,body`: pure black behind the blurred cover layers. */
+  --color-bg: #000000;
   --color-bg-elevated: #23262e;
-  --color-text: #e8e6e1;
+  --color-text: #ffffff;
   --color-text-muted: #8b909c;
   --color-accent: #e05757;
-  --font-ui: 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Reference font stack (includes Roboto/Arial for Linux targets). */
+  --font-ui: 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif;
 
   /* Focus/accent blues (docs/UI_REFERENCE.html `--blue`/`--blue2`). */
   --color-primary: #2f7bff;
@@ -38,6 +41,13 @@
   --z-launch: 20;
   --z-modal: 30;
   --z-off: 40;
+
+  /* Launch overlay clone (reference `launch()`: top at 14% of the viewport;
+     target height 52vh. On 16:9 screens 1rem = 100vh/67.5, so the enlarged
+     clone is 35.1rem tall; the focused card is 11.5rem × 4/3 × scale(1.1)
+     ≈ 16.87rem → scale factor 35.1 / 16.87 ≈ 2.08). */
+  --launch-clone-top: 14vh;
+  --launch-clone-scale: 2.08;
 
   /* Power dialog (reference `.dlg`) and screen-off screen (reference `#off`). */
   --color-dialog-bg: #0d1730;

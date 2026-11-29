@@ -3,8 +3,8 @@
  *
  * Visual values mirror the `.card` block of docs/UI_REFERENCE.html
  * (11.5rem 3:4 tile, bottom gradient, `.card.focus` scale(1.1) + blue
- * outline/glow). Unfocused cards are dimmed with a brightness filter so the
- * focused one pops, matching the reference feel.
+ * outline/glow). Like the reference, unfocused cards keep their full
+ * brightness — only scale, outline and glow mark the focused one.
  *
  * The component is passive: focus/running state arrive as inputs (the U02
  * focus machine drives them through the store) and a click only emits an
@@ -15,9 +15,9 @@
  * The card never mutates focus itself.
  *
  * When the focused input turns true the card scrolls itself into view with
- * `scrollIntoView({behavior:'smooth', block:'nearest', inline:'center'})`.
- * jsdom does not implement `scrollIntoView`, so the call is
- * feature-detected on the element.
+ * `scrollIntoView({behavior:'smooth', block:'center', inline:'center'})`,
+ * exactly like the reference `render()`. jsdom does not implement
+ * `scrollIntoView`, so the call is feature-detected on the element.
  */
 import { Component, ElementRef, computed, effect, input, output, signal, viewChild } from '@angular/core';
 import { coverUrl, type GameViewModel } from '../../../contracts';
@@ -59,12 +59,10 @@ import { coverUrl, type GameViewModel } from '../../../contracts';
       box-shadow: 0 0.5rem 1.4rem rgb(0 0 0 / 50%);
       transition:
         transform 0.2s,
-        box-shadow 0.2s,
-        filter 0.2s;
+        box-shadow 0.2s;
       outline: 0 solid transparent;
       cursor: pointer;
       background: linear-gradient(160deg, var(--color-bg-elevated), var(--color-bg));
-      filter: brightness(0.75) saturate(0.92);
     }
 
     .card.focus {
@@ -73,7 +71,6 @@ import { coverUrl, type GameViewModel } from '../../../contracts';
       box-shadow:
         0 0 0 0.1rem var(--color-primary),
         0 0 1.8rem rgb(47 123 255 / 90%);
-      filter: none;
     }
 
     .card::after {
@@ -143,7 +140,7 @@ export class GameCardComponent {
       if (!this.isFocused()) return;
       const element = this.cardElement()?.nativeElement;
       if (element === undefined || typeof element.scrollIntoView !== 'function') return;
-      element.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      element.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
     });
   }
 

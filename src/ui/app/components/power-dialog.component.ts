@@ -103,7 +103,6 @@ export type PowerDialogFocus = 'cancel' | 'confirm';
       border: 0.15rem solid rgb(255 255 255 / 30%);
       background: rgb(255 255 255 / 8%);
       cursor: pointer;
-      transition: 0.2s;
     }
 
     /* Reference .dlg button.focus — the focus ring treatment. */

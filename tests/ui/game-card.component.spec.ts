@@ -110,7 +110,7 @@ describe('GameCardComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(spy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    expect(spy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center', inline: 'center' });
   });
 
   it('does not scroll while the card is not focused', async () => {

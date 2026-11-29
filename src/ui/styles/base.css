@@ -1,6 +1,8 @@
-/* Base resets applied to every element. */
+/* Base resets applied to every element (reference `*{box-sizing;margin:0}`;
+   zeroing margins also neutralizes UA margins on h2/h3/p/dl/dd). */
 * {
   box-sizing: border-box;
+  margin: 0;
 }
 
 html,

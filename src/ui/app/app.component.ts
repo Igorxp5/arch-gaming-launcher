@@ -49,7 +49,7 @@ import { NavigationService } from './core/navigation.service';
   ],
   template: `
     <app-background />
-    <div class="app">
+    <div class="app" [class.launching]="store.mode() === 'launching'">
       <app-header [powerFocused]="store.focus().powerFocus" />
       <main class="main">
         <section class="lanes" aria-label="Game library">
@@ -97,8 +97,7 @@ import { NavigationService } from './core/navigation.service';
       display: block;
       width: 100%;
       height: 100vh;
-      color: var(--color-text, #e8e6e1);
-      background: radial-gradient(circle at 30% 20%, #23262e 0%, #101216 60%);
+      color: var(--color-text, #fff);
     }
 
     .app {
@@ -108,6 +107,14 @@ import { NavigationService } from './core/navigation.service';
       grid-template-rows: auto 1fr auto;
       width: 100%;
       height: 100vh;
+      /* Reference '#app { transition: filter .4s }': the whole app blurs
+         behind the launch overlay — reference launch() sets
+         'blur(.8rem)' on #app, cleared on back. */
+      transition: filter 0.4s;
+    }
+
+    .app.launching {
+      filter: blur(0.8rem);
     }
 
     /* Reference .main block: lanes area flexes, details panel fixed width. */
