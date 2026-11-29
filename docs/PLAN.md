@@ -72,6 +72,7 @@ U07 ──> U08 ─────────────────────�
 | U07 | UI | UI interaction test suite in jsdom | U03–U06 | done |
 | U08 | UI | Visual parity review against `UI_REFERENCE.html` | U07 | todo |
 | U09 | Shell | Electron shell: `app://`, server supervisor and window | F01, S06, U06 | done |
+| U09b | Shell | Electron sandboxed preload: `contextBridge` WS port channel | U09 | done |
 | U10 | Final | End-to-end smoke, full suite and production build | U08, U09, S07 | todo |
 
 ## Parallel waves
@@ -469,6 +470,32 @@ A wave is only a suggestion: a task may start as soon as its own dependencies ar
 - No real shutdown is executed.
 
 **Commit**: `feat(shell): add electron shell with app protocol and server supervisor`
+
+### U09b — Electron sandboxed preload: `contextBridge` WS port channel
+
+**Deliverables**
+
+- `src/shell/preload.js`: sandboxed preload exposing the frozen
+  `window.__GL_BRIDGE = { wsUrl, quit() }` (`wsUrl` from `GAMELAUNCHER_WS_PORT`,
+  falling back to the `?ws=` parameter; no hard-coded port).
+- `src/shell/ipc-main.js`: `registerShellIpc({ ipcMain, getMainWindow, onQuit })`
+  for `shell:quit` — primary-window check, every request forwarded, returns a
+  disposer.
+- `window.js` passes the preload in `webPreferences` (`sandbox: true`,
+  `contextIsolation: true`); `main.js` sets `GAMELAUNCHER_WS_PORT` before the
+  window is created and registers the IPC.
+- `src/ui/main.ts` reads `window.__GL_BRIDGE?.wsUrl` and provides `SOCKET_URL`;
+  the direct query-parameter read is gone.
+
+**Verification**
+
+- The UI connects to the server through the bridge (no hard-coded port).
+- `__GL_BRIDGE.quit()` terminates the shell and its server child.
+- Repeated quit requests are never collapsed.
+- `ipc-main.js` is covered by unit tests with a fake `ipcMain`.
+
+**Commits**: `feat(shell): expose ws url and quit intent through a sandboxed preload bridge`,
+`fix(ui): read the ws url from the preload bridge in the bootstrap composition`
 
 ### U10 — End-to-end smoke, full suite and production build
 

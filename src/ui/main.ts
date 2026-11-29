@@ -2,22 +2,33 @@ import { ApplicationConfig, provideZoneChangeDetection } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 
 import { AppComponent } from './app/app.component';
-import { socketUrlFromSearch } from './app/core/env';
 import { SOCKET_URL } from './app/core/ws-client.service';
 
+/** The frozen surface the Electron shell's sandboxed preload exposes. */
+interface ShellBridge {
+  readonly wsUrl: string | null;
+  readonly quit: () => void;
+}
+
+declare global {
+  interface Window {
+    readonly __GL_BRIDGE?: ShellBridge;
+  }
+}
+
 /**
- * The Electron shell (U09) passes the real server port as
- * `app://ui/index.html?ws=127.0.0.1:<port>`. When the parameter is absent
- * (plain `ng serve`), the `SOCKET_URL` token keeps its own default.
+ * The Electron shell tells the renderer which port the launcher server bound
+ * through `window.__GL_BRIDGE` (see `src/shell/preload.js`). Without the
+ * bridge — plain `ng serve` — the `SOCKET_URL` token keeps its own default.
  */
-const shellSocketUrl = socketUrlFromSearch(location.search);
+const bridgeWsUrl = window.__GL_BRIDGE?.wsUrl ?? null;
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideZoneChangeDetection({ eventCoalescing: true }),
-    ...(shellSocketUrl === null
+    ...(bridgeWsUrl === null
       ? []
-      : [{ provide: SOCKET_URL, useValue: shellSocketUrl }]),
+      : [{ provide: SOCKET_URL, useValue: bridgeWsUrl }]),
   ],
 };
 
