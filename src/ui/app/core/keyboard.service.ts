@@ -38,9 +38,16 @@ export function semanticActionFor(key: string): ControllerAction | null {
 @Injectable({ providedIn: 'root' })
 export class KeyboardService {
   private readonly subject = new Subject<SemanticActionEvent>();
+  private readonly unknownSubject = new Subject<string>();
 
   /** Semantic actions produced by keydowns and `dispatch()` calls. */
   readonly actions$: Observable<SemanticActionEvent> = this.subject.asObservable();
+
+  /**
+   * `key` values of keydowns with NO semantic mapping. The focus machine
+   * uses this for the "press any key to power on" rule in off mode.
+   */
+  readonly unknownKey$: Observable<string> = this.unknownSubject.asObservable();
 
   constructor() {
     const zone = inject(NgZone);
@@ -51,7 +58,10 @@ export class KeyboardService {
     const remove = zone.runOutsideAngular(() => {
       const handler = (event: KeyboardEvent): void => {
         const action = semanticActionFor(event.key);
-        if (action === null) return;
+        if (action === null) {
+          this.unknownSubject.next(event.key);
+          return;
+        }
         event.preventDefault();
         this.subject.next({ action, phase: 'press' });
       };

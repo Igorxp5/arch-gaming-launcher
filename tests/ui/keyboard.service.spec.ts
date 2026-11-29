@@ -10,16 +10,21 @@ import {
 describe('KeyboardService', () => {
   let service: KeyboardService;
   let emitted: Array<{ action: ControllerAction; phase: string }>;
+  let unknownKeys: string[];
   let unsub: { unsubscribe(): void };
+  let unsubUnknown: { unsubscribe(): void };
 
   beforeEach(() => {
     service = TestBed.inject(KeyboardService);
     emitted = [];
+    unknownKeys = [];
     unsub = service.actions$.subscribe((event) => emitted.push(event));
+    unsubUnknown = service.unknownKey$.subscribe((key) => unknownKeys.push(key));
   });
 
   afterEach(() => {
     unsub.unsubscribe();
+    unsubUnknown.unsubscribe();
   });
 
   describe('semanticActionFor mapping', () => {
@@ -54,9 +59,16 @@ describe('KeyboardService', () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  it('ignores unmapped keys', () => {
+  it('ignores unmapped keys for semantic actions but forwards them on unknownKey$', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'x' }));
     expect(emitted).toEqual([]);
+    expect(unknownKeys).toEqual(['x']);
+  });
+
+  it('does not forward mapped keys on unknownKey$', () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(unknownKeys).toEqual([]);
+    expect(emitted).toEqual([{ action: 'ok', phase: 'press' }]);
   });
 
   it('dispatch() injects controller-side phases', () => {

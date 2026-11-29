@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { BridgeService } from './core/bridge.service';
 import { LauncherStore } from './core/launcher-store';
+import { NavigationService } from './core/navigation.service';
 
 /**
  * Composition root of the launcher UI.
@@ -71,6 +72,12 @@ import { LauncherStore } from './core/launcher-store';
 export class AppComponent {
   readonly store = inject(LauncherStore);
   private readonly bridge = inject(BridgeService);
+
+  constructor() {
+    // Instantiate the navigation service so keyboard input reaches the
+    // focus machine and its state lands in the store.
+    inject(NavigationService);
+  }
 
   ngOnInit(): void {
     // Boot: connect and request the catalog exactly once (guarded in the
