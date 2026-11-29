@@ -26,7 +26,7 @@
  * attaches/detaches `js<N>` nodes as they appear/disappear; the joystick
  * index `N` is the contract index.
  */
-import { promises as fsp, watch as fsWatch, realpathSync, type FSWatcher } from 'node:fs';
+import { promises as fsp, watch as fsWatch, realpathSync, constants, type FSWatcher } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import * as path from 'node:path';
 
@@ -48,6 +48,26 @@ export const JS_EVENT_SIZE = 8;
 export const JS_EVENT_BUTTON = 0x01;
 export const JS_EVENT_AXIS = 0x02;
 export const JS_EVENT_INIT = 0x80;
+
+/**
+ * When the O_NONBLOCK js fd has no events ready, the read returns EAGAIN;
+ * `readLoop` waits this long before retrying. Small enough that button
+ * latency stays imperceptible, large enough not to busy-spin the loop.
+ */
+export const IDLE_READ_POLL_MS = 5;
+
+/** Whether a read rejection is "no data ready yet" on a nonblocking fd. */
+function isWouldBlock(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === 'EAGAIN' || code === 'EWOULDBLOCK';
+}
+
+/** Timer sleep that never holds the event loop open on its own. */
+function sleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms).unref();
+  });
+}
 
 /** One decoded js event record. */
 export type JsEvent = {
@@ -274,7 +294,13 @@ export class LinuxControllerSource implements ControllerSource {
     const nodePath = path.join(this.devInputDir, `js${index}`);
     let handle: FileHandle;
     try {
-      handle = await fsp.open(nodePath, 'r');
+      // O_NONBLOCK is load-bearing: with a blocking fd, an idle js device
+      // parks a libuv threadpool worker in joydev_read() indefinitely. Node
+      // joins its threadpool during process teardown, so a pending blocking
+      // read makes process.exit() hang — graceful shutdown (S06 SIGTERM)
+      // becomes impossible whenever a pad is connected but idle. Nonblocking
+      // reads return EAGAIN instead and `readLoop` polls; see below.
+      handle = await fsp.open(nodePath, constants.O_RDONLY | constants.O_NONBLOCK);
     } catch (error) {
       // Permission denied or vanished node: not our business to spam.
       this.logger.debug('controller: cannot open js device', { nodePath, error });
@@ -303,8 +329,25 @@ export class LinuxControllerSource implements ControllerSource {
     let gone = false;
     try {
       while (!device.stopped) {
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+        let bytesRead: number;
+        try {
+          ({ bytesRead } = await handle.read(buffer, 0, buffer.length, null));
+        } catch (error) {
+          if (isWouldBlock(error)) {
+            // O_NONBLOCK (see `attach`): no events ready. Park briefly so
+            // input latency stays imperceptible without ever blocking a
+            // libuv thread — and without busy-spinning.
+            await sleep(IDLE_READ_POLL_MS);
+            continue;
+          }
+          throw error;
+        }
         if (device.stopped) break;
+        if (bytesRead === 0) {
+          // EOF (device unplugged under us): poll; `refresh` detaches soon.
+          await sleep(IDLE_READ_POLL_MS);
+          continue;
+        }
         for (let offset = 0; offset + JS_EVENT_SIZE <= bytesRead; offset += JS_EVENT_SIZE) {
           const event = decodeJsEvent(buffer, offset);
           if (event) this.onEvent(event, device, handlers);
