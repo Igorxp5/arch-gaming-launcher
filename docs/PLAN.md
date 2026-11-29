@@ -66,7 +66,7 @@ U07 ──> U08 ─────────────────────�
 | U01 | UI | Angular app skeleton and core services | F02 | done |
 | U02 | UI | Focus machine and keyboard navigation | U01 | done |
 | U03 | UI | Header, footer and background components | U01 | done |
-| U04 | UI | Game lanes, cards and details panel | U02, U03 | todo |
+| U04 | UI | Game lanes, cards and details panel | U02, U03 | done |
 | U05 | UI | Launch, power, screen-off and toast overlays | U02, U04 | todo |
 | U06 | UI | UI-to-server wiring (actions and events) | U02, U05 | todo |
 | U07 | UI | UI interaction test suite in jsdom | U03–U06 | todo |

@@ -1,6 +1,9 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
+import type { GameViewModel, PlatformViewModel } from '../../contracts';
 import { BackgroundComponent } from './components/background.component';
+import { DetailsPanelComponent } from './components/details-panel.component';
 import { FooterComponent } from './components/footer.component';
+import { GameLaneComponent } from './components/game-lane.component';
 import { HeaderComponent } from './components/header.component';
 import { BridgeService } from './core/bridge.service';
 import { LauncherStore } from './core/launcher-store';
@@ -11,28 +14,49 @@ import { NavigationService } from './core/navigation.service';
  *
  * Wires transport (via `BridgeService`) to the signals store and boots the
  * initial `list_games` request exactly once. Renders the persistent chrome
- * (background, header, footer) around the lane area that U04 replaces;
- * components read the store, never the transport.
+ * (background, header, footer) around the lane area: one `GameLaneComponent`
+ * per platform plus the `DetailsPanelComponent` for the focused game.
+ * Components read the store, never the transport.
+ *
+ * Card click intents are routed through `NavigationService` so ALL focus
+ * transitions keep flowing through the pure focus machine:
+ * - `focused` (click on an unfocused card): dispatched as the shortest
+ *   sequence of semantic nav actions (lanes first, then within the lane);
+ * - `selected` (click on the focused card): dispatched as `ok`, which the
+ *   machine turns into mode `launching` + an `openGame` EFFECT. The effect
+ *   itself is executed by U05/U06 via `NavigationService.effects$`.
  */
 @Component({
   selector: 'app-root',
-  imports: [BackgroundComponent, HeaderComponent, FooterComponent],
+  imports: [
+    BackgroundComponent,
+    HeaderComponent,
+    GameLaneComponent,
+    DetailsPanelComponent,
+    FooterComponent,
+  ],
   template: `
     <app-background />
     <div class="app">
-      <app-header />
-      <main class="launcher">
-        <h1 class="title">arch-gaming-launcher</h1>
-        <p class="subtitle">
+      <app-header [powerFocused]="store.focus().powerFocus" />
+      <main class="main">
+        <section class="lanes" aria-label="Game library">
           @if (store.loading()) {
-            Loading catalog…
-          } @else {
-            {{ store.platforms().length }} platform(s) · {{ store.games().length }} game(s)
-            @if (store.runningGameId(); as running) {
-              · running: {{ running }}
-            }
+            <p class="status">Loading catalog…</p>
+          } @else if (store.platforms().length === 0) {
+            <p class="status">No platforms configured.</p>
           }
-        </p>
+          @for (lane of store.platforms(); track lane.id; let laneIndex = $index) {
+            <app-game-lane
+              [platform]="lane"
+              [focusedGameIndex]="store.focus().lane === laneIndex ? store.focus().gameIndex : -1"
+              [runningGameId]="store.runningGameId()"
+              (focused)="onCardFocus(lane, $event)"
+              (selected)="onCardSelected()"
+            />
+          }
+        </section>
+        <app-details-panel [game]="focusedGame()" [platformTitle]="focusedPlatformTitle()" />
       </main>
       <app-footer [controllers]="store.controllers()" />
     </div>
@@ -58,22 +82,23 @@ import { NavigationService } from './core/navigation.service';
       height: 100vh;
     }
 
-    .launcher {
+    /* Reference .main block: lanes area flexes, details panel fixed width. */
+    .main {
       display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
       min-height: 0;
-      gap: 0.5rem;
+      overflow: hidden;
     }
 
-    .title {
-      font-size: 2.5rem;
-      letter-spacing: 0.08em;
+    .lanes {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      padding: 1rem 0;
     }
 
-    .subtitle {
-      color: var(--color-text-muted, #8b909c);
+    .status {
+      padding: 0 4rem;
+      color: var(--color-text-muted);
     }
 
     .toast {
@@ -94,16 +119,46 @@ import { NavigationService } from './core/navigation.service';
 export class AppComponent {
   readonly store = inject(LauncherStore);
   private readonly bridge = inject(BridgeService);
+  /** Instantiating it wires keyboard input into the focus machine. */
+  private readonly navigation = inject(NavigationService);
 
-  constructor() {
-    // Instantiate the navigation service so keyboard input reaches the
-    // focus machine and its state lands in the store.
-    inject(NavigationService);
-  }
+  /** Game under the current store focus (null when lanes/cards are empty). */
+  readonly focusedGame = computed<GameViewModel | null>(() => {
+    const { lane, gameIndex } = this.store.focus();
+    return this.store.platforms()[lane]?.games[gameIndex] ?? null;
+  });
+
+  /** Display title of the focused lane, or null. */
+  readonly focusedPlatformTitle = computed<string | null>(() => {
+    return this.store.platforms()[this.store.focus().lane]?.title ?? null;
+  });
 
   ngOnInit(): void {
     // Boot: connect and request the catalog exactly once (guarded in the
     // bridge), so the shell renders as soon as the server replies.
     this.bridge.loadGames();
+  }
+
+  /** Route a click on an unfocused card into a focus move via the machine. */
+  onCardFocus(lane: PlatformViewModel, game: GameViewModel): void {
+    if (this.store.mode() !== 'main') return; // other modes own the input
+    const laneIndex = this.store.platforms().indexOf(lane);
+    const cardIndex = lane.games.indexOf(game);
+    if (laneIndex < 0 || cardIndex < 0) return;
+
+    if (this.navigation.state.powerFocus) this.navigation.handleAction('down');
+    // Vertical moves first: entering a lane clamps gameIndex, so horizontal
+    // navigation is computed against the state AFTER the lane change.
+    while (this.navigation.state.lane < laneIndex) this.navigation.handleAction('down');
+    while (this.navigation.state.lane > laneIndex) this.navigation.handleAction('up');
+    while (this.navigation.state.gameIndex < cardIndex) this.navigation.handleAction('right');
+    while (this.navigation.state.gameIndex > cardIndex) this.navigation.handleAction('left');
+  }
+
+  /** Route a click on the focused card as `ok`: machine emits `openGame`. */
+  onCardSelected(): void {
+    // The machine enters mode `launching` and EMITS the `openGame` effect;
+    // U05/U06 execute it (this is the documented no-op execution point).
+    this.navigation.handleAction('ok');
   }
 }
