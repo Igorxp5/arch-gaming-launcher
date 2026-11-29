@@ -22,6 +22,13 @@
  * and Node has no `ioctl`, so these attributes are the input-core source we
  * read. A missing `idvendor`/`idproduct` (uinput) yields `null`.
  *
+ * The input-core dir is found two ways: the `js<N>` node's realpath when
+ * `/dev/input/js*` is a sysfs symlink, otherwise — on systems where the node
+ * is a real character device (Arch/devtmpfs) — via the kernel class symlink
+ * `/sys/class/input/js<N>`, whose target lives in the input-core dir. Without
+ * that fallback every identity came back with an empty name on such systems,
+ * silently breaking name-based allow rules.
+ *
  * Hotplug: the adapter watches the device directory with `fs.watch` and
  * attaches/detaches `js<N>` nodes as they appear/disappear; the joystick
  * index `N` is the contract index.
@@ -200,6 +207,14 @@ export function sysfsDevpathFromRealpath(realpath: string | null | undefined): s
 export interface LinuxControllerSourceOptions {
   /** Directory holding the `js*` nodes. Default `/dev/input`. */
   devInputDir?: string;
+  /**
+   * Kernel input class directory used as the identity fallback. Default
+   * `/sys/class/input`. On systems where `/dev/input/js*` are real character
+   * device nodes (not sysfs symlinks), `realpath` cannot reach the input-core
+   * dir, so `<sysfsInputDir>/js<N>` (a symlink to the input-core dir) is used
+   * to read `name`/`idvendor`/`idproduct` and derive the DEVPATH.
+   */
+  sysfsInputDir?: string;
   logger?: Logger;
 }
 
@@ -221,6 +236,7 @@ type AttachedDevice = {
  */
 export class LinuxControllerSource implements ControllerSource {
   private readonly devInputDir: string;
+  private readonly sysfsInputDir: string;
   private readonly logger: Logger;
   private handlers: ControllerSourceHandlers | null = null;
   private watcher: FSWatcher | null = null;
@@ -228,6 +244,7 @@ export class LinuxControllerSource implements ControllerSource {
 
   constructor(options: LinuxControllerSourceOptions = {}) {
     this.devInputDir = options.devInputDir ?? '/dev/input';
+    this.sysfsInputDir = options.sysfsInputDir ?? '/sys/class/input';
     this.logger = options.logger ?? NOOP_LOGGER;
   }
 
@@ -307,7 +324,7 @@ export class LinuxControllerSource implements ControllerSource {
       return;
     }
 
-    const identity = await captureIdentity(nodePath, handle, this.logger);
+    const identity = await captureIdentity(nodePath, handle, this.sysfsInputDir, this.logger);
     const device: AttachedDevice = {
       index,
       path: nodePath,
@@ -392,15 +409,44 @@ export class LinuxControllerSource implements ControllerSource {
   }
 }
 
+/**
+ * Input-core directory from the kernel class symlink `<sysfsInputDir>/<js>`
+ * (e.g. `/sys/class/input/js0`), which always points at the input-core dir
+ * that holds `name`/`idvendor`/`idproduct` — even when `/dev/input/js*` is a
+ * real character device node rather than a sysfs symlink. Returns null when
+ * the class entry is absent or does not resolve into an `inputN` directory.
+ */
+export function inputCoreDirFromClassSymlink(
+  sysfsInputDir: string,
+  jsBasename: string,
+): { inputCoreDir: string; realpath: string } | null {
+  if (!/^js\d+$/.test(jsBasename)) return null;
+  const realpath = safeRealpath(path.join(sysfsInputDir, jsBasename));
+  const inputCoreDir = inputCoreDirFromJsRealpath(realpath);
+  return inputCoreDir ? { inputCoreDir, realpath: realpath as string } : null;
+}
+
 /** Capture the input-core identity of the device behind an open js fd. */
 async function captureIdentity(
   nodePath: string,
   handle: FileHandle,
+  sysfsInputDir: string,
   logger: Logger,
 ): Promise<InputDeviceIdentity> {
   void handle; // reserved for an EVIOCGNAME/EVIOCGID ioctl once Node exposes it
-  const realpath = safeRealpath(nodePath);
-  const inputDir = inputCoreDirFromJsRealpath(realpath);
+  // Fast path: `/dev/input/jsN` symlinks into sysfs (some distros).
+  const nodeRealpath = safeRealpath(nodePath);
+  let inputDir = inputCoreDirFromJsRealpath(nodeRealpath);
+  let devRealpath = nodeRealpath;
+  // Fallback (Arch/devtmpfs): the js node is a real char device with no sysfs
+  // link, so read identity via the kernel class symlink `/sys/class/input/jsN`.
+  if (!inputDir) {
+    const fallback = inputCoreDirFromClassSymlink(sysfsInputDir, path.basename(nodePath));
+    if (fallback) {
+      inputDir = fallback.inputCoreDir;
+      devRealpath = fallback.realpath;
+    }
+  }
   const read = async (file: string): Promise<string | null> => {
     if (!inputDir) return null;
     try {
@@ -412,7 +458,7 @@ async function captureIdentity(
   const name = normalizeDeviceName(await read('name'));
   const vendor = parseHexU16OrNull(await read('idvendor'));
   const product = parseHexU16OrNull(await read('idproduct'));
-  const devPath = sysfsDevpathFromRealpath(realpath);
+  const devPath = sysfsDevpathFromRealpath(devRealpath);
   logger.debug('controller: js device seen', { nodePath, name, vendor, product, devPath });
   return { name, vendor, product, path: devPath };
 }

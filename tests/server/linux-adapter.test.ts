@@ -1,8 +1,12 @@
 /**
- * S05 Linux controller adapter tests — pure functions only. No real
- * `/dev/input` devices are opened anywhere (CI has none).
+ * S05 Linux controller adapter tests — pure functions plus a sysfs-identity
+ * integration test. No REAL `/dev/input` devices are opened anywhere (CI has
+ * none): the integration test builds a fake device/sysfs tree in a temp dir.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   LinuxControllerSource,
@@ -163,5 +167,69 @@ describe('LinuxControllerSource import shape', () => {
     expect(handlers.deviceConnected).not.toHaveBeenCalled();
     expect(handlers.deviceDisconnected).not.toHaveBeenCalled();
     expect(handlers.buttonEvent).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Regression: identity capture with a REAL js char node (not a /sys symlink)
+//
+// On Arch (devtmpfs + standard udev rules) `/dev/input/js*` are real character
+// device nodes, NOT symlinks into sysfs. `realpathSync('/dev/input/js0')` then
+// returns the node itself, so `inputCoreDirFromJsRealpath` yields null and the
+// identity came back with an EMPTY name — which silently broke every name-based
+// allow rule (e.g. `vpad*`): the vpad was "ignored by filter". Identity must
+// fall back to the kernel's `/sys/class/input/<js>/device` attributes.
+// ---------------------------------------------------------------------------
+
+describe('LinuxControllerSource sysfs identity (regression: real js char node)', () => {
+  const tempDirs: string[] = [];
+  afterEach(() => {
+    while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  });
+
+  it('resolves the device name via /sys/class-input when the js node is a real char device', async () => {
+    const root = mkdtempSync(join(tmpdir(), 's05-sysfs-'));
+    tempDirs.push(root);
+
+    // Fake input-core dir holding the sysfs `name` attribute. Its basename
+    // matches the kernel's `inputN` convention the resolver expects.
+    const inputCore = join(root, 'input2777');
+    mkdirSync(inputCore, { recursive: true });
+    writeFileSync(join(inputCore, 'name'), 'vpad Slot 1\n');
+    // The js node inside the input-core dir (what the class symlink targets).
+    mkdirSync(join(inputCore, 'js0'), { recursive: true });
+
+    // Fake `/sys/class/input`: js0 is a symlink to the input-core dir's `js0`,
+    // exactly like the kernel's class symlink
+    // (…/input2777/js0, whose parent input2777 holds name/idvendor/idproduct).
+    const sysfsInputDir = join(root, 'class-input');
+    mkdirSync(sysfsInputDir, { recursive: true });
+    symlinkSync(join(inputCore, 'js0'), join(sysfsInputDir, 'js0'));
+
+    // Fake `/dev/input`: js0 is a REGULAR file standing in for a real char
+    // node — its realpath is itself, so realpath-based identity finds no
+    // input-core dir and the sysfs fallback is the only way to a name.
+    const devInputDir = join(root, 'dev-input');
+    mkdirSync(devInputDir, { recursive: true });
+    writeFileSync(join(devInputDir, 'js0'), '');
+
+    const connected: Array<[{ name: string }, number]> = [];
+    const handlers = {
+      deviceConnected: (identity: { name: string }, index: number): void => {
+        connected.push([identity, index]);
+      },
+      deviceDisconnected: vi.fn(),
+      buttonEvent: vi.fn(),
+    };
+
+    const source = new LinuxControllerSource({ devInputDir, sysfsInputDir });
+    await source.start(handlers);
+    await source.stop();
+
+    expect(connected).toHaveLength(1);
+    const [identity, index] = connected[0]!;
+    expect(index).toBe(0);
+    // Before the fix this was '' (empty), which made `vpad*` never match.
+    expect(identity.name).toBe('vpad Slot 1');
   });
 });

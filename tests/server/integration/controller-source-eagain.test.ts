@@ -105,7 +105,14 @@ describe('LinuxControllerSource nonblocking read loop (adapter level)', () => {
     }
     const { fifo } = fifoDir;
     const handlers = makeHandlers();
-    const source = new LinuxControllerSource({ devInputDir: fifoDir.dir, logger: NOOP_LOGGER });
+    // sysfsInputDir → a dir with no `js0`, so identity stays empty (a FIFO has
+    // no input-core attributes) and this test stays hermetic on dev machines
+    // that DO have a real /sys/class/input/js0. The read loop is the subject.
+    const source = new LinuxControllerSource({
+      devInputDir: fifoDir.dir,
+      sysfsInputDir: fifoDir.dir,
+      logger: NOOP_LOGGER,
+    });
 
     // No writer exists: a BLOCKING open would hang here forever. The
     // nonblocking open must succeed and the loop must settle into EAGAIN polling.
@@ -173,7 +180,11 @@ describe('LinuxControllerSource nonblocking read loop (adapter level)', () => {
       return;
     }
     const handlers = makeHandlers();
-    const source = new LinuxControllerSource({ devInputDir: fifoDir.dir, logger: NOOP_LOGGER });
+    const source = new LinuxControllerSource({
+      devInputDir: fifoDir.dir,
+      sysfsInputDir: fifoDir.dir,
+      logger: NOOP_LOGGER,
+    });
 
     await withTimeout(source.start(handlers), 3000, 'source.start()');
     // Park the loop inside its EAGAIN sleep, then stop mid-poll.
