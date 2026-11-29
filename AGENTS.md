@@ -25,10 +25,10 @@ This file is operational. Read it at the start of every session and follow it be
 2. A task is **ready** only when `status == todo` and every dependency is `done`.
 3. Never spawn a subagent for a task with an unmet dependency.
 4. Prefer the server track and the UI track in parallel once `F02` is done.
-5. Before spawning, set the task status to `in_progress` and commit that change:
-   `docs(plan): start <TASK_ID>`
-6. After verification, set the task status to `done` and commit:
-   `docs(plan): complete <TASK_ID>`
+5. Never create standalone plan commits. Status changes ride inside the task's own
+   commits: the subagent flips its own task row to `done` in the task's final commit
+   (directly in it when the task has a single commit). If verification later fails,
+   the fix commit flips the row back and the orchestrator fixes it again on re-verification.
 
 ## 4. Subagent prompt contract
 
@@ -38,7 +38,7 @@ Every subagent prompt must contain:
 - goal and deliverables
 - dependency status / relevant context (do not make the subagent re-research the whole repo)
 - files the subagent may create or edit
-- files it must not touch (in particular `docs/PLAN.md`)
+- files it must not touch (`docs/PLAN.md` only in the row of its own task)
 - the **verification criteria copied from `docs/PLAN.md`**
 - the test command(s) to run
 - the commit convention
@@ -114,10 +114,9 @@ Examples:
 - `feat(ui/game-card): add focused card state`
 - `fix(server/controller): debounce repeated dpad presses`
 - `test(ui/focus): cover power dialog transitions`
-- `docs(plan): start S03`
 - `chore: initialize project scaffold`
 
-Scopes: `contracts`, `server`, `server/ws`, `server/game`, `server/controller`, `server/power`, `shell`, `ui`, `ui/focus`, `ui/game-card`, `ui/overlays`, `plan`.
+Scopes: `contracts`, `server`, `server/ws`, `server/game`, `server/controller`, `server/power`, `shell`, `ui`, `ui/focus`, `ui/game-card`, `ui/overlays`.
 
 One task may produce several commits, but at least one commit is required.
 

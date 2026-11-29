@@ -6,7 +6,7 @@ Last updated: 2026-11-28
 
 - The orchestrator reads this file first and only dispatches tasks marked `todo` whose dependencies are all `done`.
 - Status values: `todo`, `in_progress`, `done`, `blocked`.
-- The orchestrator is the only agent allowed to edit this file.
+- The orchestrator owns this file; subagents may edit only the status row of their own task, inside their own task commits.
 - Every task below contains its own verification criteria. A subagent must satisfy them before committing.
 - `npm test` must be run and green before any task commit.
 - `npm run typecheck` (`tsc --noEmit`) must also be run and green before any task commit; TypeScript errors block completion.
