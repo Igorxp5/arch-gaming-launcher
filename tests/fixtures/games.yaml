@@ -1,0 +1,76 @@
+# Test fixture for the games repository (S02). Loaded by
+# tests/server/games-repository.test.ts — do not rename ids or reorder
+# entries: the ordering tests assert that the configured order is kept.
+#
+# Platform order (steam, gog, ps2) and the game order inside `steam` are
+# deliberately NOT alphabetical, so a sorted implementation fails the tests.
+
+version: 1
+assetsDir: ../assets
+
+platforms:
+  - id: steam
+    title: Steam
+    games:
+      # Listed before hades on purpose: order must come from the file.
+      - id: steam/hollow-knight
+        title: Hollow Knight
+        cover: covers/hollow-knight.jpg
+        background: backgrounds/hollow-knight.jpg
+        description: Explore a vast, haunted insect kingdom in a hand-drawn action-adventure full of hard bosses.
+        publisher: Team Cherry
+        # Unquoted on purpose: YAML resolves it as a timestamp and the
+        # repository must normalize it back to YYYY-MM-DD.
+        release: 2017-02-24
+        players: single
+        online: false
+        launch:
+          command: steam
+          args:
+            - "steam://rungameid/367520"
+          cwd: null
+          env: {}
+
+      - id: steam/hades
+        title: Hades
+        cover: ./covers/hades.jpg
+        background: backgrounds/hades.jpg
+        description: Fight out of the Underworld as the immortal prince Zagreus in this fast, story-rich action roguelike.
+        publisher: Supergiant Games
+        release: "2020-09-17"
+        players: single
+        online: false
+        launch:
+          command: steam
+          args:
+            - "steam://rungameid/1145360"
+
+  - id: gog
+    title: GOG
+    games:
+      # Only the required fields: everything optional must default to null.
+      - id: gog/witcher-3
+        title: "The Witcher 3: Wild Hunt"
+        players: single
+        launch:
+          command: gog-lore-witcher3
+
+  - id: ps2
+    title: Playstation 2
+    games:
+      - id: ps2/final-fantasy-x
+        title: Final Fantasy X
+        cover: covers/final-fantasy-x.jpg
+        description: Journey across Spira with summoners and guardians in this turn-based classic.
+        publisher: Square Enix
+        release: "2001-07-19"
+        players: multi
+        online: true
+        launch:
+          command: pcsx2
+          args:
+            - "-fullscreen"
+            - "/roms/ps2/Final Fantasy X.iso"
+          cwd: /roms/ps2
+          env:
+            LIBGL_ALWAYS_SOFTWARE: "1"

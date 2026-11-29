@@ -41,6 +41,22 @@ platforms:
           args:
             - "steam://rungameid/367520"
 
+      - id: steam/it-takes-two
+        title: It Takes Two
+        cover: covers/it-takes-two.jpg
+        background: backgrounds/it-takes-two.jpg
+        description: A forced duo must repair their marriage through a stream of wildly inventive co-op set pieces.
+        publisher: Hazelight Studios
+        release: "2021-03-26"
+        players: multi # couch or online co-op: two players
+        online: true
+        launch:
+          command: steam
+          args:
+            - "steam://rungameid/1426210"
+          env:
+            ENABLE_VKBASALT: "1"
+
   - id: ps2
     title: Playstation 2
     games:
