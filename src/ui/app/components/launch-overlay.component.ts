@@ -50,8 +50,11 @@ import { GameCardComponent } from './game-card.component';
       position: fixed;
       inset: 0;
       z-index: var(--z-launch);
-      display: grid;
-      place-items: center;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      /* Reference clone target: top edge at 14% of the viewport height. */
+      padding-top: var(--launch-clone-top);
       background: rgb(0 0 0 / 45%);
       backdrop-filter: blur(1.4rem);
       -webkit-backdrop-filter: blur(1.4rem);
@@ -68,14 +71,18 @@ import { GameCardComponent } from './game-card.component';
     }
 
     /*
-      Reference #clone: the card enlarged to ~52% of the viewport height and
-      centered. The inner game card is 11.5rem wide (3:4) and adds its own
-      scale(1.1) focus transform, so this wrapper scales the clone to the
-      reference size; the enter animation starts from roughly the un-enlarged
-      card size on the reference cubic-bezier(.2,.8,.2,1) curve.
+      Reference #clone: the card enlarged to 52% of the viewport height,
+      horizontally centered with its top edge at 14% of the viewport height.
+      The inner game card is 11.5rem wide (3:4) and adds its own scale(1.1)
+      focus transform, so this wrapper scales it to the reference size with
+      --launch-clone-scale (see tokens.css for the derivation). The scale
+      origin is the top center, so the top edge stays pinned at the
+      reference position while the enter animation grows the clone on the
+      reference cubic-bezier(.2,.8,.2,1) curve.
     */
     .card-stage {
-      transform: scale(2.05);
+      transform-origin: top center;
+      transform: scale(var(--launch-clone-scale));
       filter:
         drop-shadow(0 1rem 4rem rgb(0 0 0 / 70%)),
         drop-shadow(0 0 4rem rgb(47 123 255 / 50%));
@@ -88,7 +95,7 @@ import { GameCardComponent } from './game-card.component';
         opacity: 0.35;
       }
       to {
-        transform: scale(2.05);
+        transform: scale(var(--launch-clone-scale));
         opacity: 1;
       }
     }

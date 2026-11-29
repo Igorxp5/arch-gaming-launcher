@@ -106,4 +106,24 @@ describe('DetailsPanelComponent', () => {
     expect(playersLabel('single')).toBe('Single player');
     expect(playersLabel('multi')).toBe('Single & Multiplayer');
   });
+
+  it('recreates the .panel wrapper on game change so the slide-in restarts', () => {
+    const fixture = create(makeFullGame(), 'Steam');
+    const first = fixture.nativeElement.querySelector('.panel');
+    expect(first).not.toBeNull();
+
+    fixture.componentRef.setInput('game', makeGame('ps2/ss', 'Shadow of the Colossus'));
+    fixture.detectChanges();
+    const second = fixture.nativeElement.querySelector('.panel');
+    expect(second).not.toBeNull();
+    // A brand-new DOM node: the CSS `details-in` animation restarts, mirroring
+    // the reference `showDetails()` which replaces the panel element.
+    expect(second).not.toBe(first);
+
+    // Same game (id unchanged) must NOT churn the node — no gratuitous re-animation.
+    const before = fixture.nativeElement.querySelector('.panel');
+    fixture.componentRef.setInput('platformTitle', 'Playstation 2');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.panel')).toBe(before);
+  });
 });

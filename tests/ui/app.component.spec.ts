@@ -127,6 +127,21 @@ describe('AppComponent (composition root)', () => {
     expect(store.mode()).toBe('launching');
   });
 
+  it('blurs the app chrome only while the launch overlay is up (U08 parity)', async () => {
+    const fixture = await createWithCatalog();
+    const app = () => (fixture.nativeElement as HTMLElement).querySelector('.app')!;
+    expect(app().classList.contains('launching')).toBe(false);
+
+    cardsIn(fixture, 0)[0]!.querySelector<HTMLElement>('.card')!.click(); // ok → launching
+    fixture.detectChanges();
+    expect(store.mode()).toBe('launching');
+    expect(app().classList.contains('launching')).toBe(true); // reference `launch()` blur
+
+    store.setMode('main'); // back / game_started closes the overlay → blur cleared
+    fixture.detectChanges();
+    expect(app().classList.contains('launching')).toBe(false);
+  });
+
   it('updates the details panel when the store focus changes', async () => {
     const fixture = await createWithCatalog();
     const details = () =>

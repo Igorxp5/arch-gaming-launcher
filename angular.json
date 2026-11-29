@@ -19,9 +19,13 @@
             "styles": ["src/ui/styles.css"],
             "outputPath": "dist/ui",
             "budgets": [
+              // Angular + zone.js initial bundle is ~670 kB for this single-screen
+              // app (measured 668.94 kB, U08); 500 kB was never reachable, so the
+              // warning budget reflects the real baseline while errors still catch
+              // a 1 MB regression.
               {
                 "type": "initial",
-                "maximumWarning": "500kB",
+                "maximumWarning": "750kB",
                 "maximumError": "1MB"
               }
             ]
