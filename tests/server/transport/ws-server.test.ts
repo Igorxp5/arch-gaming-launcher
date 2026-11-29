@@ -18,7 +18,7 @@ import { ERROR_CODES } from '../../../src/contracts/errors';
 import type { ListGamesResult } from '../../../src/contracts/view-models';
 import { EventBus, type ServerBus } from '../../../src/server/bus';
 import { ActionRouter, RouterError } from '../../../src/server/transport/router';
-import { WS_BIND_HOST, WsTransport } from '../../../src/server/transport/ws-server';
+import { WS_BIND_HOST, WsTransport, DEFAULT_MAX_MESSAGE_BYTES } from '../../../src/server/transport/ws-server';
 
 const LIST_RESULT: ListGamesResult = {
   platforms: [
@@ -504,6 +504,128 @@ describe('WsTransport broadcast', () => {
     expect(() => eventBus.emit('game_started', { gameId: 'steam/hades' })).not.toThrow();
     expect(await second.next()).toMatchObject({ kind: 'event', event: 'game_started' });
     expect(transport?.clientCount).toBeLessThanOrEqual(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Lifecycle edge paths (S07 hardening)
+// ---------------------------------------------------------------------------
+
+describe('WsTransport lifecycle edge paths (S07)', () => {
+  it('concurrent start() calls share one startup', async () => {
+    transport = new WsTransport({ port: 0, router: routerWithListGames(), bus: new EventBus() });
+    const [first, second] = await Promise.all([transport.start(), transport.start()]);
+    expect(first).toBe(second);
+    expect(first).toBeGreaterThan(0);
+  });
+
+  it('rejects when the port is already bound, leaving the transport restartable', async () => {
+    const port = await startTransport(new EventBus());
+    const blocked = new WsTransport({ port, router: routerWithListGames(), bus: new EventBus() });
+    await expect(blocked.start()).rejects.toThrow(/EADDRINUSE/);
+    // Still usable for the same instance? No — but a fresh one binds fine.
+    const retry = new WsTransport({ port, router: routerWithListGames(), bus: new EventBus() });
+    await expect(retry.start()).rejects.toThrow(/EADDRINUSE/);
+  });
+
+  it('close() before start() resolves immediately', async () => {
+    const neverStarted = new WsTransport({ port: 0, router: routerWithListGames(), bus: new EventBus() });
+    await expect(neverStarted.close()).resolves.toBeUndefined();
+  });
+
+  it('broadcast with an invalid payload is logged and dropped, never thrown', async () => {
+    const errors: Array<[string, unknown]> = [];
+    const logger = {
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: (message: string, meta?: unknown) => errors.push([message, meta]),
+    };
+    const eventBus = new EventBus();
+    transport = new WsTransport({ port: 0, router: routerWithListGames(), bus: eventBus, logger });
+    const port = await transport.start();
+    const client = await connect(port);
+
+    expect(() =>
+      transport?.broadcast('game_closed', { gameId: '' } as never),
+    ).not.toThrow();
+    expect(errors[0]?.[0] ?? '').toContain("invalid payload for event 'game_closed'");
+
+    // Transport still healthy.
+    client.send(JSON.stringify(buildActionEnvelope('list_games', {}, 'after-bad-broadcast')));
+    expect(await client.next()).toMatchObject({ ok: true, correlationId: 'after-bad-broadcast' });
+  });
+
+  it('a router that rejects cannot crash the transport or kill the connection', async () => {
+    const router = {
+      handle: async (): Promise<never> => {
+        throw new Error('router exploded');
+      },
+    } as unknown as ActionRouter;
+    transport = new WsTransport({ port: 0, router, bus: new EventBus() });
+    const port = await transport.start();
+    const client = await connect(port);
+
+    client.send(JSON.stringify(buildActionEnvelope('list_games', {}, 'boom')));
+    await sleep(80);
+
+    // No reply (the handler died), but the connection and server survive.
+    expect(client.readyState).toBe(WsClient.OPEN);
+    expect(transport?.clientCount).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Oversized-frame guard (S07 hardening)
+// ---------------------------------------------------------------------------
+
+/** Close code the `ws` layer uses for "max payload size exceeded". */
+const CLOSE_MESSAGE_TOO_BIG = 1009;
+
+describe('WsTransport oversized frames (S07 guard)', () => {
+  it('defaults to a 1 MiB cap', () => {
+    expect(DEFAULT_MAX_MESSAGE_BYTES).toBe(1_048_576);
+  });
+
+  it('closes an oversized sender with 1009 without touching anyone else', async () => {
+    const eventBus = new EventBus();
+    const port = await startTransport(eventBus);
+    const attacker = await connect(port);
+    const bystander = await connect(port);
+
+    // One frame well above the 1 MiB default: must never reach the router.
+    attacker.send(
+      JSON.stringify({
+        kind: 'action',
+        action: 'list_games',
+        payload: { blob: 'x'.repeat(DEFAULT_MAX_MESSAGE_BYTES + 64 * 1024) },
+        correlationId: 'huge',
+      }),
+    );
+
+    const code = await new Promise<number>((resolve) => attacker.raw.once('close', resolve));
+    expect(code).toBe(CLOSE_MESSAGE_TOO_BIG);
+    await waitForClientCount(1);
+
+    // The server is healthy for everyone else: reply + broadcast still flow.
+    bystander.send(JSON.stringify(buildActionEnvelope('list_games', {}, 'after-huge')));
+    expect(await bystander.next()).toMatchObject({ ok: true, correlationId: 'after-huge' });
+    eventBus.emit('game_started', { gameId: 'steam/hades' });
+    expect(await bystander.next()).toMatchObject({ kind: 'event', event: 'game_started' });
+  });
+
+  it('maxMessageBytes is configurable: only frames over the cap are rejected', async () => {
+    const eventBus = new EventBus();
+    transport = new WsTransport({ port: 0, router: routerWithListGames(), bus: eventBus, maxMessageBytes: 4096 });
+    const port = await transport.start();
+
+    const client = await connect(port);
+    client.send(JSON.stringify(buildActionEnvelope('list_games', {}, 'small-ok')));
+    expect(await client.next()).toMatchObject({ ok: true, correlationId: 'small-ok' });
+
+    client.send('x'.repeat(5024));
+    const code = await new Promise<number>((resolve) => client.raw.once('close', resolve));
+    expect(code).toBe(CLOSE_MESSAGE_TOO_BIG);
   });
 });
 

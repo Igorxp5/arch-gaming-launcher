@@ -17,6 +17,11 @@ If code and this document disagree, both are wrong until fixed.
 - Malformed JSON, unknown `kind`, unknown actions and invalid payloads must
   never crash the server: the connection is kept and, where a `correlationId`
   is known, an error reply is sent.
+- Inbound messages are size-capped at 1 MiB (transport option `maxMessageBytes`,
+  configurable). An oversized frame is rejected before it is buffered or parsed:
+  the server closes only the offending connection (WebSocket close code 1009)
+  and every other client is unaffected. Legitimate envelopes are orders of
+  magnitude below the cap, so no protocol client ever sees this close.
 
 ## Envelopes
 
