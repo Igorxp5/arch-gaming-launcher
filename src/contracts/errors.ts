@@ -17,6 +17,8 @@ export const ERROR_CODES = [
   'GAME_NOT_FOUND',
   /** A game is already running; only one game runs at a time. */
   'GAME_ALREADY_RUNNING',
+  /** `close_game` was requested while no game was running. */
+  'GAME_NOT_RUNNING',
   /** The game process could not be spawned. */
   'SPAWN_FAILED',
   /** Catch-all for unexpected server-side failures; never leaks details. */

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { listGamesResultSchema } from './view-models';
 
 /** All action names the server accepts. Additions require a doc update. */
-export const ACTION_NAMES = ['list_games', 'open_game', 'shutdown'] as const;
+export const ACTION_NAMES = ['list_games', 'open_game', 'close_game', 'shutdown'] as const;
 export type ActionName = (typeof ACTION_NAMES)[number];
 
 /** `list_games` takes no parameters. */
@@ -22,6 +22,12 @@ export const openGamePayloadSchema = z.strictObject({
 });
 export type OpenGamePayload = z.infer<typeof openGamePayloadSchema>;
 
+/** `close_game` requires an explicit confirmation in the payload. */
+export const closeGamePayloadSchema = z.strictObject({
+  confirm: z.literal(true),
+});
+export type CloseGamePayload = z.infer<typeof closeGamePayloadSchema>;
+
 /** `shutdown` requires an explicit confirmation in the payload. */
 export const shutdownPayloadSchema = z.strictObject({
   confirm: z.literal(true),
@@ -32,6 +38,7 @@ export type ShutdownPayload = z.infer<typeof shutdownPayloadSchema>;
 export const actionPayloadSchemas = {
   list_games: listGamesPayloadSchema,
   open_game: openGamePayloadSchema,
+  close_game: closeGamePayloadSchema,
   shutdown: shutdownPayloadSchema,
 } as const satisfies Record<ActionName, z.ZodType>;
 
@@ -40,6 +47,8 @@ export const actionResultSchemas = {
   list_games: listGamesResultSchema,
   /** Acknowledged immediately; lifecycle follows via events. */
   open_game: z.strictObject({ gameId: z.string().min(1) }),
+  /** Acknowledged immediately; `game_closed` follows as an event. */
+  close_game: z.strictObject({ gameId: z.string().min(1) }),
   /** Acknowledged; power-off follows after a short delay. */
   shutdown: z.strictObject({}),
 } as const satisfies Record<ActionName, z.ZodType>;

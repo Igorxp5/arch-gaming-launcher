@@ -74,7 +74,7 @@ describe('docs/PROTOCOL.md ↔ src/contracts sync', () => {
   });
 
   it('documents every controller action and phase', () => {
-    for (const name of ['left', 'right', 'up', 'down', 'ok', 'back', 'power', 'press', 'repeat', 'release']) {
+    for (const name of ['left', 'right', 'up', 'down', 'ok', 'back', 'power', 'menu', 'press', 'repeat', 'release']) {
       expect(doc, `docs/PROTOCOL.md must document \`${name}\``).toContain(`\`${name}\``);
     }
   });

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACTION_NAMES,
+  CONTROLLER_ACTIONS,
   EVENT_NAMES,
   buildActionEnvelope,
   buildErrorReply,
@@ -37,9 +38,17 @@ describe('action envelopes', () => {
     }
   });
 
-  it('accepts list_games with an empty payload and shutdown with confirm', () => {
+  it('accepts list_games with an empty payload, close_game and shutdown with confirm', () => {
     expect(
       parseActionEnvelope({ kind: 'action', action: 'list_games', payload: {}, correlationId: 'c' }).ok,
+    ).toBe(true);
+    expect(
+      parseActionEnvelope({
+        kind: 'action',
+        action: 'close_game',
+        payload: { confirm: true },
+        correlationId: 'c',
+      }).ok,
     ).toBe(true);
     expect(
       parseActionEnvelope({
@@ -65,6 +74,10 @@ describe('action envelopes', () => {
       { ...validAction, payload: 'nope' },
       { kind: 'action', action: 'shutdown', payload: {}, correlationId: 'c' }, // missing confirm
       { kind: 'action', action: 'shutdown', payload: { confirm: false }, correlationId: 'c' },
+      // close_game mirrors shutdown: explicit literal-true confirmation only.
+      { kind: 'action', action: 'close_game', payload: {}, correlationId: 'c' }, // missing confirm
+      { kind: 'action', action: 'close_game', payload: { confirm: false }, correlationId: 'c' },
+      { kind: 'action', action: 'close_game', payload: { confirm: true, gameId: 'g' }, correlationId: 'c' },
     ];
     for (const testCase of cases) {
       const result = parseActionEnvelope(testCase);
@@ -112,18 +125,30 @@ describe('event envelopes', () => {
       event: 'game_open_failed',
       payload: { gameId: 'ps2/gow2', code: 'SPAWN_FAILED', message: 'boom' },
     },
+    { event: 'game_menu_requested', payload: { gameId: 'ps2/gow2' } },
     { event: 'controller_connected', payload: { device: { index: 0, name: 'vpad Slot 1' } } },
     { event: 'controller_disconnected', payload: { index: 0 } },
     { event: 'controller_input', payload: { index: 1, action: 'ok', phase: 'press' } },
     { event: 'controller_input', payload: { index: 1, action: 'power', phase: 'release' } },
+    { event: 'controller_input', payload: { index: 1, action: 'menu', phase: 'press' } },
   ];
 
   it('accepts every valid event payload', () => {
-    expect(EVENT_NAMES).toHaveLength(6);
+    expect(EVENT_NAMES).toHaveLength(7);
     for (const { event, payload } of validEvents) {
       const result = parseEventEnvelope({ kind: 'event', event, payload });
       expect(result.ok, `${event}: ${JSON.stringify(payload)}`).toBe(true);
     }
+  });
+
+  it('accepts menu as a controller_input action', () => {
+    expect(CONTROLLER_ACTIONS).toContain('menu');
+    const result = parseEventEnvelope({
+      kind: 'event',
+      event: 'controller_input',
+      payload: { index: 0, action: 'menu', phase: 'release' },
+    });
+    expect(result.ok).toBe(true);
   });
 
   it('rejects unknown events and invalid payloads with INVALID_PAYLOAD', () => {
@@ -133,6 +158,9 @@ describe('event envelopes', () => {
       { kind: 'event', event: 'controller_input', payload: { index: 0, action: 'ok', phase: 'hold' } },
       { kind: 'event', event: 'game_closed', payload: { gameId: 'g', exitCode: 0, signal: null } }, // no durationMs
       { kind: 'event', event: 'game_started', payload: { gameId: 'g', extra: 1 } },
+      { kind: 'event', event: 'game_menu_requested', payload: {} }, // missing gameId
+      { kind: 'event', event: 'game_menu_requested', payload: { gameId: '' } },
+      { kind: 'event', event: 'game_menu_requested', payload: { gameId: 'g', extra: 1 } },
     ];
     for (const testCase of cases) {
       const result = parseEventEnvelope(testCase);
@@ -204,6 +232,31 @@ describe('reply envelopes', () => {
     );
     expect(failed.ok).toBe(true);
   });
+
+  it('parseActionReply accepts a close_game acknowledgement', () => {
+    const good = parseActionReply(
+      { kind: 'reply', ok: true, correlationId: 'c', result: { gameId: 'steam/hades' } },
+      'close_game',
+    );
+    expect(good.ok).toBe(true);
+
+    const badResult = parseActionReply(
+      { kind: 'reply', ok: true, correlationId: 'c', result: { confirm: true } },
+      'close_game',
+    );
+    expect(badResult.ok).toBe(false);
+
+    const idle = parseActionReply(
+      {
+        kind: 'reply',
+        ok: false,
+        correlationId: 'c',
+        error: { code: 'GAME_NOT_RUNNING', message: 'no game running' },
+      },
+      'close_game',
+    );
+    expect(idle.ok).toBe(true);
+  });
 });
 
 describe('parseEnvelope dispatch', () => {
@@ -243,11 +296,12 @@ describe('builders', () => {
   });
 
   it('exposes exactly the contract action and event names', () => {
-    expect([...ACTION_NAMES]).toEqual(['list_games', 'open_game', 'shutdown']);
+    expect([...ACTION_NAMES]).toEqual(['list_games', 'open_game', 'close_game', 'shutdown']);
     expect([...EVENT_NAMES]).toEqual([
       'game_started',
       'game_closed',
       'game_open_failed',
+      'game_menu_requested',
       'controller_connected',
       'controller_disconnected',
       'controller_input',

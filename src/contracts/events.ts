@@ -17,6 +17,7 @@ export const EVENT_NAMES = [
   'game_started',
   'game_closed',
   'game_open_failed',
+  'game_menu_requested',
   'controller_connected',
   'controller_disconnected',
   'controller_input',
@@ -48,6 +49,12 @@ export const gameOpenFailedPayloadSchema = z.strictObject({
 });
 export type GameOpenFailedPayload = z.infer<typeof gameOpenFailedPayloadSchema>;
 
+/** Emitted when the Start/Menu button is pressed while a game runs. */
+export const gameMenuRequestedPayloadSchema = z.strictObject({
+  gameId: z.string().min(1),
+});
+export type GameMenuRequestedPayload = z.infer<typeof gameMenuRequestedPayloadSchema>;
+
 export const controllerConnectedPayloadSchema = z.strictObject({
   device: controllerDeviceViewModelSchema,
 });
@@ -70,6 +77,7 @@ export const eventPayloadSchemas = {
   game_started: gameStartedPayloadSchema,
   game_closed: gameClosedPayloadSchema,
   game_open_failed: gameOpenFailedPayloadSchema,
+  game_menu_requested: gameMenuRequestedPayloadSchema,
   controller_connected: controllerConnectedPayloadSchema,
   controller_disconnected: controllerDisconnectedPayloadSchema,
   controller_input: controllerInputPayloadSchema,

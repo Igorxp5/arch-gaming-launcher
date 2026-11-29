@@ -10,8 +10,23 @@
  */
 import { z } from 'zod';
 
-/** Semantic controller actions the UI understands. */
-export const CONTROLLER_ACTIONS = ['left', 'right', 'up', 'down', 'ok', 'back', 'power'] as const;
+/**
+ * Semantic controller actions the UI understands.
+ *
+ * `menu` is the Start/Menu button (js button 9). It is a semantic action
+ * only: the server decides what a press means (while a game runs it emits
+ * `game_menu_requested`), and the UI never navigates on it directly.
+ */
+export const CONTROLLER_ACTIONS = [
+  'left',
+  'right',
+  'up',
+  'down',
+  'ok',
+  'back',
+  'power',
+  'menu',
+] as const;
 export type ControllerAction = (typeof CONTROLLER_ACTIONS)[number];
 
 /** Input phases: initial press, auto-repeat while held, release. */

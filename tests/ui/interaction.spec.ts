@@ -102,6 +102,8 @@ const KEY_FOR_ACTION: Record<ControllerAction, string> = {
   ok: 'Enter',
   back: 'Escape',
   power: 'p',
+  // Compile-only entry (C1): the keyboard shortcut for `menu` arrives with U11.
+  menu: 'm',
 };
 
 interface SentAction {

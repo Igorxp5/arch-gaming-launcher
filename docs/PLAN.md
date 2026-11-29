@@ -1,6 +1,6 @@
 # PLAN — Task Board
 
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 
 ## How to use this file
 
@@ -24,6 +24,7 @@ Last updated: 2026-11-28
 - Configuration: `config/games.yaml` and `config/launcher.yaml` are local-only and gitignored; `config/games.yaml.example` and `config/launcher.yaml.example` are committed.
 - Runtime config precedence: environment variables override `config/launcher.yaml`, which overrides built-in defaults. A missing `launcher.yaml` uses defaults; a malformed one is a clear startup error.
 - Controller allowlisting: `launcher.yaml` may define device match rules. Empty/omitted `allow` accepts every joystick (fail-open); when rules exist, non-matching devices are fully ignored — no events, no UI trace.
+- In-game quit: js button 9 (Start/Menu) maps to the new semantic action `menu`. While a game runs, a `menu` press makes the server emit `game_menu_requested`; the UI raises the launcher window (shell bridge) and shows a Cancel / Close Game dialog. Confirming sends `close_game { confirm: true }`; the game is killed and `game_closed` follows. With no game running, `menu` does nothing.
 - Commits: Conventional Commits.
 
 ## Parallel tracks
@@ -33,6 +34,7 @@ Last updated: 2026-11-28
 - **UI track**: U01 → U08
 - **Shell/integration**: U09
 - **Final gate**: U10
+- **Feature: quit in game**: C1 → S8 ∥ U11, U11b (shell, independent of C1)
 
 ## Dependency graph
 
@@ -74,6 +76,10 @@ U07 ──> U08 ─────────────────────�
 | U09 | Shell | Electron shell: `app://`, server supervisor and window | F01, S06, U06 | done |
 | U09b | Shell | Electron sandboxed preload: `contextBridge` WS port channel | U09 | done |
 | U10 | Final | End-to-end smoke, full suite and production build | U08, U09, S07 | done |
+| C1 | Contracts | Menu action, `game_menu_requested` event and `close_game` action | F02 | done |
+| S8 | Server | `close_game` action and menu-request detection | C1 | todo |
+| U11 | UI | Close-game dialog driven by `game_menu_requested` | C1 | todo |
+| U11b | Shell | Raise the launcher window through the preload bridge | U09 | todo |
 
 ## Parallel waves
 
@@ -87,6 +93,8 @@ U07 ──> U08 ─────────────────────�
 8. U07, U09
 9. U08
 10. U10
+11. C1
+12. S8, U11, U11b
 
 A wave is only a suggestion: a task may start as soon as its own dependencies are `done`.
 
@@ -514,3 +522,170 @@ A wave is only a suggestion: a task may start as soon as its own dependencies ar
 - `docs/PLAN.md` shows every task `done`.
 
 **Commit**: `docs: finalize setup and usage instructions`
+
+---
+
+## Feature: quit in game
+
+Today a launched game can only be stopped by killing the process externally. This
+feature adds an in-game quit path: the Start/Menu button brings the launcher
+back and asks whether to close the game.
+
+### C1 — Menu action, `game_menu_requested` event and `close_game` action
+
+**Deliverables**
+
+- `src/contracts/view-models.ts`: `CONTROLLER_ACTIONS` gains `menu` (js button 9,
+  Start/Menu). It is a semantic action only — the server decides what a press
+  means; the UI never navigates on it.
+- `src/contracts/events.ts`: `EVENT_NAMES` gains `game_menu_requested` with the
+  strict payload `{ gameId: string }`; add it to `eventPayloadSchemas` and the
+  derived types.
+- `src/contracts/actions.ts`: `ACTION_NAMES` gains `close_game` with the strict
+  payload `{ confirm: z.literal(true) }` and the strict result `{ gameId: string }`;
+  add it to both schema maps.
+- `src/contracts/errors.ts`: `ERROR_CODES` gains `GAME_NOT_RUNNING`.
+- `docs/PROTOCOL.md`: new `close_game` action section (payload, result, errors),
+  new `game_menu_requested` event section, `GAME_NOT_RUNNING` in the error
+  table, and `menu` in the `controller_input` action list/table.
+- Compile-only adaptation so the tree stays green: `focusEventForAction` in
+  `src/ui/app/core/focus-machine.ts` maps `menu` to a no-op machine event
+  `{ type: 'menu' }` (the real dialog is U11). No other behavior change.
+- Tests in `tests/contracts/`: extend `envelopes.test.ts` (exact
+  `ACTION_NAMES`/`EVENT_NAMES` lists and event count; a valid
+  `game_menu_requested`; valid `close_game` envelope; rejections for missing
+  `confirm`, `confirm: false` and unknown keys; `menu` accepted as a controller
+  action). Extend `protocol-doc.test.ts`'s controller-action list with `menu`.
+
+**Verification**
+
+- Schema tests for the new action/event/error pass; `ACTION_NAMES`,
+  `EVENT_NAMES` and `ERROR_CODES` exactly match the updated contract tests.
+- The doc-sync test is green: every new name is documented in `docs/PROTOCOL.md`.
+- `npm test` and `npm run typecheck` pass.
+- No behavior change outside `src/contracts` (plus the `menu` no-op case).
+
+**Commit**: `feat(contracts): add menu action, game menu event and close_game action`
+
+### S8 — `close_game` action and menu-request detection
+
+**Deliverables**
+
+- `src/server/services/controller-service.ts`: `BUTTON_ACTION_MAP[9] = 'menu'`;
+  update the module-header mapping table. Press/repeat/release and throttling
+  behave like every other mapped button.
+- `src/server/services/game-session.ts`: `closeGame` handler (bound arrow like
+  `openGame`). With no active session and no spawn in flight →
+  `RouterError('GAME_NOT_RUNNING', …)`. Otherwise capture the running/pending
+  `gameId`, start the stop in the background (`void this.stopRunningGame()`)
+  and resolve `{ gameId }` immediately: the reply is the acknowledgement and
+  `game_closed` follows as an event (the handler must not await the exit).
+- `src/server/services/game-menu.ts`: `createGameMenuWatcher({ bus,
+  runningGameId })` returning `{ stop() }`. It subscribes to `controller_input`
+  and, on `phase === 'press' && action === 'menu'` while
+  `runningGameId() !== null`, emits `game_menu_requested { gameId }`. It ignores
+  `repeat`/`release` and presses with no running game; `stop()` unsubscribes.
+- `src/server/bootstrap.ts`: register `close_game` on the router, create the
+  watcher after the session and stop it during `stop()` (no listener leak).
+- Tests: controller mapping (button 9 → `menu`, press/repeat/release); game
+  session `close_game` (ack + exactly one `game_closed`, `GAME_NOT_RUNNING`
+  while idle, no launch data, fake runner only); game-menu watcher unit tests
+  (press emits once, repeat/release ignored, idle press emits nothing, `stop()`
+  unsubscribes); bootstrap/integration coverage with a fake controller source
+  emitting button 9 during a fake game and a `close_game` round-trip over the
+  real transport.
+
+**Verification**
+
+- A button 9 press while a game runs produces exactly one
+  `game_menu_requested { gameId }` broadcast; repeats, releases and presses
+  with no running game produce nothing.
+- `close_game { confirm: true }` while running → success reply `{ gameId }` and
+  exactly one `game_closed`; while idle → `GAME_NOT_RUNNING`.
+- No launch data appears in any reply, event or log; every test uses fakes, no
+  real spawn, kill or poweroff.
+- `npm test` and `npm run typecheck` pass.
+
+**Commit**: `feat(server/game): close_game action and menu-request detection`
+
+### U11 — Close-game dialog driven by `game_menu_requested`
+
+**Deliverables**
+
+- `src/ui/app/core/focus-machine.ts`: new mode `closing`, new effect
+  `closeGame`, and two events: `{ type: 'menu' }` (no-op in every mode) and
+  `{ type: 'menu-requested' }` (enter `closing` with `dialogFocus: 'cancel'`
+  from any mode except `closing`). `reduceClosing` mirrors the power dialog:
+  left/right toggle, `back` → `main`, `ok`+cancel → `main`, `ok`+confirm →
+  `main` + `['closeGame']`; a failed `closeGame` effect-result → `main`.
+- `launcher-store.ts`: `LAUNCHER_MODES` gains `closing`.
+- `navigation.service.ts`: public `requestGameMenu()` that dispatches
+  `{ type: 'menu-requested' }` through `handleEvent` (machine stays pure).
+- New `CloseGameDialogComponent` (inline template/styles, pure presentation):
+  the `PowerDialogComponent` treatment — fixed blurred backdrop at `--z-modal`,
+  the same `.dlg` sizing/border/glow and the `.focus` button ring. Inputs
+  `gameTitle: string | null` and `dialogFocus: DialogFocus`; outputs
+  `cancelled`/`confirmed`; `role="dialog"`/`aria-modal`; body
+  "Do you want to close <title> and return to the launcher?" with a safe
+  fallback when the title is unknown.
+- `bridge.service.ts`: `game_menu_requested` → `navigation.requestGameMenu()`
+  plus `window.__GL_BRIDGE?.raise?.()` (optional and guarded, so `ng serve`
+  without the shell still works); `game_closed` while mode is `closing` →
+  `main` (the existing closed toast still fires).
+- `effects.service.ts`: `closeGame` → exactly one `close_game { confirm: true }`
+  request; on rejection `reportEffectResult('closeGame', false)` plus an error
+  toast.
+- `keyboard.service.ts`: `m`/`M` → `menu` for keyboard parity.
+- `app.component.ts`: `@case ('closing')` renders the dialog with the running
+  game's title from the store and routes clicks through the machine exactly like
+  the power dialog.
+- Tests: focus-machine `closing` transitions; dialog component (focus class,
+  intents); bridge (event → mode + one raise; `game_closed` dismisses); effects
+  (one action, failure toast + back to `main`); keyboard `m`; jsdom interaction
+  (menu event opens the dialog, back cancels, confirm sends `close_game`,
+  `game_closed` closes it).
+
+**Verification**
+
+- `game_menu_requested` switches to `closing`, calls the shell bridge raise
+  exactly once and focuses Cancel.
+- left/right toggles the buttons; back cancels without sending anything;
+  confirm sends exactly one `close_game` and returns to `main`.
+- `game_closed` dismisses the dialog; a failure shows a toast and leaves the
+  dialog.
+- Keyboard `m` maps to `menu`; the launcher ignores `menu` itself and only opens
+  the dialog on the server event.
+- `npm run test:ui`, `npm run typecheck` and `npm run build` pass.
+
+**Commit**: `feat(ui/overlays): add close-game dialog driven by menu requests`
+
+### U11b — Raise the launcher window through the preload bridge
+
+**Deliverables**
+
+- `src/shell/preload.js`: the frozen bridge gains
+  `raise: () => ipcRenderer.send('shell:raise')`; header comment updated.
+- `src/shell/ipc-main.js`: `RAISE_CHANNEL = 'shell:raise'`;
+  `registerShellIpc({ ipcMain, getMainWindow, onQuit, onRaise })` registers both
+  channels with the same primary-window check and its disposer removes both.
+- `src/shell/main.js`: pass `onRaise: () => raiseWindow(window)`.
+- `src/shell/window.js`: export `raiseWindow(win)` — ignore destroyed windows,
+  call `show()` and `focus()`, and briefly `setAlwaysOnTop(true)` then
+  `setAlwaysOnTop(false)` to lift above a fullscreen game; tolerate missing
+  methods so tests can pass a fake window.
+- `src/ui/main.ts`: `ShellBridge` gains optional `raise?: () => void`.
+- Tests: `tests/shell/ipc-main.test.ts` (raise forwarded only from the primary
+  window, dispose removes both channels), `tests/shell/preload.test.ts` (bridge
+  exposes `raise` and sends the channel) and a `raiseWindow` test with a fake
+  window (show/focus, always-on-top toggled, destroyed window ignored).
+
+**Verification**
+
+- `__GL_BRIDGE.raise()` sends `shell:raise`; only the primary window is
+  honored; repeated raises are never collapsed.
+- `raiseWindow` shows, focuses and briefly pins the window; a destroyed window
+  is a no-op.
+- The existing quit behavior is unchanged.
+- `npm test` and `npm run typecheck` pass.
+
+**Commit**: `feat(shell): raise the launcher window through the preload bridge`

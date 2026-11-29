@@ -63,6 +63,12 @@ export type FocusEvent =
   | { type: 'ok' }
   | { type: 'back' }
   | { type: 'power' }
+  /**
+   * The Start/Menu button (semantic action `menu`). A no-op in every mode:
+   * the server decides what a press means and the close-game dialog is driven
+   * by `game_menu_requested`, never by the raw action.
+   */
+  | { type: 'menu' }
   /** An unmapped keypress — only meaningful in `off` mode. */
   | { type: 'any-key' }
   /** Outcome of a previously emitted effect (executed outside the machine). */
@@ -102,6 +108,8 @@ export function focusEventForAction(action: ControllerAction): FocusEvent {
       return { type: 'back' };
     case 'power':
       return { type: 'power' };
+    case 'menu':
+      return { type: 'menu' };
   }
 }
 
@@ -153,7 +161,7 @@ function noChange(state: FocusMachineState): FocusMachineResult {
 
 /** Off screen: any key returns to main (state otherwise preserved). */
 function reduceOff(state: FocusMachineState, event: FocusEvent): FocusMachineResult {
-  if (event.type === 'effect-result') return noChange(state);
+  if (event.type === 'effect-result' || event.type === 'menu') return noChange(state);
   return { state: { ...state, mode: 'main' }, effects: [] };
 }
 
@@ -215,6 +223,7 @@ function reduceMain(state: FocusMachineState, event: FocusEvent): FocusMachineRe
       return { state: { ...state, mode: 'power', dialogFocus: 'cancel' }, effects: [] };
     case 'back':
     case 'any-key':
+    case 'menu':
     case 'effect-result':
       return noChange(state);
   }

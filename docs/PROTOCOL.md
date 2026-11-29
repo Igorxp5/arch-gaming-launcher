@@ -117,6 +117,26 @@ Result (immediate acknowledgement; the lifecycle follows as events):
 Possible errors: `INVALID_PAYLOAD`, `GAME_NOT_FOUND`, `GAME_ALREADY_RUNNING`,
 `SPAWN_FAILED`, `INTERNAL_ERROR`.
 
+### `close_game`
+
+Stop the running game and return to the launcher. The game is killed in the
+background: the reply is the acknowledgement and `game_closed` follows as an
+event. With no game running the action fails with `GAME_NOT_RUNNING`.
+
+Payload:
+
+| Field     | Type   | Notes                                  |
+| --------- | ------ | -------------------------------------- |
+| `confirm` | `true` | Literal true. Anything else → `INVALID_PAYLOAD`. |
+
+Result (immediate acknowledgement; the lifecycle follows as events):
+
+| Field    | Type   | Notes                 |
+| -------- | ------ | --------------------- |
+| `gameId` | string | The game being closed. |
+
+Possible errors: `INVALID_PAYLOAD`, `GAME_NOT_RUNNING`, `INTERNAL_ERROR`.
+
 ### `shutdown`
 
 Power off the machine. The reply is sent first; the power-off runs after a
@@ -166,6 +186,17 @@ reply, broadcast so every client can react.
 | `code`    | error code   | The wire error code for the failure.     |
 | `message` | string       | Human-readable reason.                   |
 
+### `game_menu_requested`
+
+The Start/Menu button (semantic action `menu`) was pressed while a game was
+running. The server asks every client whether to close the game; the UI raises
+the launcher window and shows a Cancel / Close Game dialog. Presses with no
+running game produce no event.
+
+| Field    | Type   | Notes                              |
+| -------- | ------ | ---------------------------------- |
+| `gameId` | string | The currently running game.        |
+
 ### `controller_connected`
 
 An allowlisted input device was accepted (devices ignored by the filter
@@ -186,13 +217,13 @@ A previously connected device was removed.
 ### `controller_input`
 
 A mapped button transition. Raw buttons are mapped to semantic actions:
-`left`, `right`, `up`, `down`, `ok`, `back`, `power`. Unknown buttons are
-ignored.
+`left`, `right`, `up`, `down`, `ok`, `back`, `power`, `menu`. Unknown buttons
+are ignored.
 
 | Field    | Type   | Notes                                        |
 | -------- | ------ | -------------------------------------------- |
 | `index`  | number | Controller index.                            |
-| `action` | string | One of: `left` \| `right` \| `up` \| `down` \| `ok` \| `back` \| `power`. |
+| `action` | string | One of: `left` \| `right` \| `up` \| `down` \| `ok` \| `back` \| `power` \| `menu`. |
 | `phase`  | string | `press` (initial), `repeat` (auto-repeat while held), `release`. |
 
 ## Error codes
@@ -205,6 +236,7 @@ Every failure reply and the `code` of `game_open_failed` uses exactly one of:
 | `INVALID_PAYLOAD`     | Envelope shape or payload failed schema validation.                |
 | `GAME_NOT_FOUND`      | `open_game` referenced a game id that does not exist.              |
 | `GAME_ALREADY_RUNNING`| A game is already running; only one game runs at a time.           |
+| `GAME_NOT_RUNNING`    | `close_game` was requested while no game was running.              |
 | `SPAWN_FAILED`        | The game process could not be spawned.                             |
 | `INTERNAL_ERROR`      | Unexpected server-side failure; message never leaks internals.     |
 
