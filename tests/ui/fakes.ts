@@ -12,6 +12,7 @@ import {
   type ListGamesResult,
 } from '../../src/contracts';
 import type { SocketLike } from '../../src/ui/app/core/ws-client.service';
+import type { ToastTimer } from '../../src/ui/app/components/toast.component';
 
 export class FakeSocket implements SocketLike {
   readyState = 0;
@@ -75,6 +76,50 @@ export class FakeSocket implements SocketLike {
 
   private dispatch(type: string, event?: unknown): void {
     for (const listener of this.listeners.get(type) ?? []) (listener as (e?: unknown) => void)(event);
+  }
+}
+
+/**
+ * Controllable `ToastTimer` double: nothing runs until a test calls
+ * `runDue()`/`runAll()`, so toast dismissal is fully test-driven.
+ */
+export class FakeToastTimer implements ToastTimer {
+  private readonly pending = new Map<number, { callback: () => void; delayMs: number }>();
+  private nextId = 0;
+
+  /** Every schedule call, in order: [delayMs, fired]. */
+  readonly scheduled: Array<{ delayMs: number }> = [];
+
+  schedule(callback: () => void, delayMs: number): () => void {
+    const id = this.nextId++;
+    this.pending.set(id, { callback, delayMs });
+    this.scheduled.push({ delayMs });
+    return () => this.pending.delete(id);
+  }
+
+  /** Run all pending callbacks (as if every timeout elapsed). */
+  runAll(): void {
+    const due = [...this.pending.entries()];
+    this.pending.clear();
+    for (const [, { callback }] of due) callback();
+  }
+
+  /** Run the oldest pending callback only (as if that timeout elapsed). */
+  runFirst(): void {
+    const oldest = this.pending.keys().next();
+    if (oldest.done) return;
+    const entry = this.pending.get(oldest.value)!;
+    this.pending.delete(oldest.value);
+    entry.callback();
+  }
+
+  /** Delays of the still-pending timers, in scheduling order. */
+  pendingDelays(): number[] {
+    return [...this.pending.values()].map((entry) => entry.delayMs);
+  }
+
+  get pendingCount(): number {
+    return this.pending.size;
   }
 }
 

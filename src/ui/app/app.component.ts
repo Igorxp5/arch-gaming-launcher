@@ -5,6 +5,10 @@ import { DetailsPanelComponent } from './components/details-panel.component';
 import { FooterComponent } from './components/footer.component';
 import { GameLaneComponent } from './components/game-lane.component';
 import { HeaderComponent } from './components/header.component';
+import { LaunchOverlayComponent } from './components/launch-overlay.component';
+import { PowerDialogComponent, type PowerDialogFocus } from './components/power-dialog.component';
+import { ScreenOffComponent } from './components/screen-off.component';
+import { ToastComponent } from './components/toast.component';
 import { BridgeService } from './core/bridge.service';
 import { LauncherStore } from './core/launcher-store';
 import { NavigationService } from './core/navigation.service';
@@ -15,7 +19,10 @@ import { NavigationService } from './core/navigation.service';
  * Wires transport (via `BridgeService`) to the signals store and boots the
  * initial `list_games` request exactly once. Renders the persistent chrome
  * (background, header, footer) around the lane area: one `GameLaneComponent`
- * per platform plus the `DetailsPanelComponent` for the focused game.
+ * per platform plus the `DetailsPanelComponent` for the focused game, and a
+ * root-level overlay layer (U05) — launch overlay, power dialog and
+ * screen-off screen — whose visibility is a pure `@switch` of `store.mode()`.
+ * The toast host is always present and renders `store.toasts()` itself.
  * Components read the store, never the transport.
  *
  * Card click intents are routed through `NavigationService` so ALL focus
@@ -34,6 +41,10 @@ import { NavigationService } from './core/navigation.service';
     GameLaneComponent,
     DetailsPanelComponent,
     FooterComponent,
+    LaunchOverlayComponent,
+    PowerDialogComponent,
+    ScreenOffComponent,
+    ToastComponent,
   ],
   template: `
     <app-background />
@@ -60,9 +71,25 @@ import { NavigationService } from './core/navigation.service';
       </main>
       <app-footer [controllers]="store.controllers()" />
     </div>
-    @for (toast of store.toasts(); track toast.id) {
-      <p class="toast" [class.toast-error]="toast.kind === 'error'">{{ toast.message }}</p>
+    <!-- Overlay layer: visibility is driven purely by the store mode that
+         the focus machine mirrors (back/game_started leave launching mode,
+         cancel closes the dialog, any key wakes from the off screen). -->
+    @switch (store.mode()) {
+      @case ('launching') {
+        <app-launch-overlay [game]="focusedGame()" />
+      }
+      @case ('power') {
+        <app-power-dialog
+          [dialogFocus]="store.focus().dialogFocus"
+          (cancelled)="onDialogButton('cancel')"
+          (confirmed)="onDialogButton('confirm')"
+        />
+      }
+      @case ('off') {
+        <app-screen-off />
+      }
     }
+    <app-toast />
   `,
   styles: `
     :host {
@@ -99,20 +126,6 @@ import { NavigationService } from './core/navigation.service';
     .status {
       padding: 0 4rem;
       color: var(--color-text-muted);
-    }
-
-    .toast {
-      position: fixed;
-      top: 7.5rem;
-      right: 4rem;
-      z-index: 15;
-      padding: 0.7rem 1.4rem;
-      border-radius: 0.5rem;
-      background: var(--color-primary, #2f7bff);
-    }
-
-    .toast-error {
-      background: var(--color-accent, #e05757);
     }
   `,
 })
@@ -159,6 +172,19 @@ export class AppComponent {
   onCardSelected(): void {
     // The machine enters mode `launching` and EMITS the `openGame` effect;
     // U05/U06 execute it (this is the documented no-op execution point).
+    this.navigation.handleAction('ok');
+  }
+
+  /**
+   * Route a mouse click on a power-dialog button through the machine,
+   * mirroring the reference: focus the clicked button (left/right), then
+   * press `ok` — so cancel closes and confirm emits the shutdown effects.
+   */
+  onDialogButton(button: PowerDialogFocus): void {
+    if (this.store.mode() !== 'power') return;
+    if (this.navigation.state.dialogFocus !== button) {
+      this.navigation.handleAction(button === 'confirm' ? 'right' : 'left');
+    }
     this.navigation.handleAction('ok');
   }
 }

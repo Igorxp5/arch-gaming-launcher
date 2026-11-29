@@ -32,4 +32,16 @@
   /* Details panel (reference `.details p` / `.badge.on`). */
   --color-text-details: #d0d9ee;
   --color-badge-online: #1f9d55;
+
+  /* Overlay stacking (reference `#launch`/`#modal`/`#off`/`#toast`). */
+  --z-toast: 15;
+  --z-launch: 20;
+  --z-modal: 30;
+  --z-off: 40;
+
+  /* Power dialog (reference `.dlg`) and screen-off screen (reference `#off`). */
+  --color-dialog-bg: #0d1730;
+  --color-dialog-text: #b9c6e6;
+  --color-off-bg: #000000;
+  --color-off-text: #666677;
 }
