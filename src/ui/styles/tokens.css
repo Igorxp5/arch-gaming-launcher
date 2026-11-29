@@ -28,4 +28,8 @@
   /* Header/footer padding (reference `header`/`footer`). */
   --header-padding: 2.2rem 4rem 0;
   --footer-padding: 1.2rem 4rem 1.8rem;
+
+  /* Details panel (reference `.details p` / `.badge.on`). */
+  --color-text-details: #d0d9ee;
+  --color-badge-online: #1f9d55;
 }
