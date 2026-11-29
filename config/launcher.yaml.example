@@ -3,25 +3,53 @@
 # Copy this file to config/launcher.yaml and adjust. Both config/launcher.yaml
 # and config/games.yaml are local-only and gitignored.
 #
+# The authoritative schema lives in src/contracts/launcher-config.ts.
 # Precedence: environment variables override this file, which overrides
 # built-in defaults. A missing launcher.yaml means defaults; a malformed one
-# is a startup error. F02 defines the authoritative schema in src/contracts
-# and will refine the keys below (version, server.port, server.dryRun,
-# logging.level, controller.deny / controller.allow device match rules).
+# is a startup error (non-zero exit, clear message). Unknown keys are
+# rejected.
+#
+# Environment overrides:
+#   GAMELAUNCHER_CONFIG    path to this file (default: config/launcher.yaml)
+#   GAMELAUNCHER_PORT      overrides server.port
+#   GAMELAUNCHER_DRY_RUN   overrides server.dryRun (1/true enables)
+
+# Schema version. Must be 1 for now.
+version: 1
 
 # server:
-#   port: 0            # 0 / omitted => bind an ephemeral port (env: GAMELAUNCHER_PORT)
-#   dryRun: false      # true never spawns real games or poweroff (env: GAMELAUNCHER_DRY_RUN)
+#   # TCP port of the WebSocket server; it ALWAYS binds to 127.0.0.1 only.
+#   # 0 or omitted => bind an ephemeral port (reported in the ready line).
+#   port: 0
+#   # true => never spawn real games and never run a real poweroff.
+#   dryRun: false
 
 # logging:
-#   level: info        # debug | info | warn | error
+#   # One of: debug | info | warn | error
+#   level: info
 
 # controller:
-#   # Device match rules: `name` (case-insensitive glob on the kernel input
-#   # device name), `vendor` + `product` (hex VID/PID, only valid together),
-#   # `path` (sysfs DEVPATH glob). Fields inside one rule are AND-ed;
-#   # multiple rules are OR-ed. Empty/omitted `allow` accepts every joystick.
-#   # A `deny` match always wins over `allow`.
-#   deny: []
+#   # Device match rules for /dev/input/js* joysticks. Each rule may use any
+#   # subset of:
+#   #   name            case-insensitive glob on the kernel input device name
+#   #                   (* = any run of chars, ? = one char)
+#   #   vendor+product  USB VID/PID, hex (e.g. 0x045e) — ONLY valid together
+#   #   path            case-insensitive glob on the sysfs DEVPATH
+#   # Fields inside one rule are AND-ed; multiple rules are OR-ed.
+#   # A `deny` match always wins. Empty/omitted `allow` accepts every device
+#   # (fail-open); when non-empty, devices matching no allow rule are fully
+#   # ignored — no events, no UI trace.
+#   deny:
+#     # Example: ignore any DualShock-style pad, even if an allow rule matches.
+#     - name: "DualShock*"
+#     # Example: ignore one specific USB device by VID/PID (must pair).
+#     - vendor: 0x1234
+#       product: 0xabcd
 #   allow:
+#     # Example: accept a virtual gamepad (e.g. an Android vpad) by name...
 #     - name: "vpad*"
+#     # ...or an official Xbox pad by USB id (vendor+product only together).
+#     - vendor: 0x045e
+#       product: 0x028d
+#     # Example: accept everything under one USB physical port path.
+#     - path: "/devices/pci0000:00/0000:00:14.0/usb1/1-3/*"
