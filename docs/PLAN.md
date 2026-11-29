@@ -56,7 +56,7 @@ U07 ──> U08 ─────────────────────�
 |---|---|---|---|---|
 | F01 | Foundation | Repo scaffold and tooling | — | done |
 | F02 | Foundation | Contracts and protocol docs | F01 | done |
-| S01 | Server | Internal bus, WebSocket server and action router | F02 | todo |
+| S01 | Server | Internal bus, WebSocket server and action router | F02 | done |
 | S02 | Server | Games repository, YAML config and `list_games` view model | F02 | todo |
 | S03 | Server | Game session, process runner, `open_game` and game events | S01, S02 | todo |
 | S04 | Server | Power service, `shutdown` and shutdown safety | S01 | todo |
