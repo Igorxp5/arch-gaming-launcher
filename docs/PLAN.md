@@ -58,7 +58,7 @@ U07 ──> U08 ─────────────────────�
 | F02 | Foundation | Contracts and protocol docs | F01 | done |
 | S01 | Server | Internal bus, WebSocket server and action router | F02 | done |
 | S02 | Server | Games repository, YAML config and `list_games` view model | F02 | done |
-| S03 | Server | Game session, process runner, `open_game` and game events | S01, S02 | todo |
+| S03 | Server | Game session, process runner, `open_game` and game events | S01, S02 | done |
 | S04 | Server | Power service, `shutdown` and shutdown safety | S01 | done |
 | S05 | Server | Controller service, Linux input adapter and controller events | S01 | todo |
 | S06 | Server | Server composition, standalone entry and ready handshake | S01–S05 | todo |
