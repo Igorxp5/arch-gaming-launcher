@@ -8,6 +8,8 @@ import { SOCKET_URL } from './app/core/ws-client.service';
 interface ShellBridge {
   readonly wsUrl: string | null;
   readonly quit: () => void;
+  /** Bring the launcher window back above a fullscreen game (U11b). */
+  readonly raise?: () => void;
 }
 
 declare global {
