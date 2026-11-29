@@ -1,4 +1,7 @@
 import { Component, inject } from '@angular/core';
+import { BackgroundComponent } from './components/background.component';
+import { FooterComponent } from './components/footer.component';
+import { HeaderComponent } from './components/header.component';
 import { BridgeService } from './core/bridge.service';
 import { LauncherStore } from './core/launcher-store';
 
@@ -6,29 +9,35 @@ import { LauncherStore } from './core/launcher-store';
  * Composition root of the launcher UI.
  *
  * Wires transport (via `BridgeService`) to the signals store and boots the
- * initial `list_games` request exactly once. Renders a minimal placeholder
- * shell — the real header/lanes/overlays arrive in U03–U05 and read the
- * store, never the transport.
+ * initial `list_games` request exactly once. Renders the persistent chrome
+ * (background, header, footer) around the lane area that U04 replaces;
+ * components read the store, never the transport.
  */
 @Component({
   selector: 'app-root',
+  imports: [BackgroundComponent, HeaderComponent, FooterComponent],
   template: `
-    <main class="launcher">
-      <h1 class="title">arch-gaming-launcher</h1>
-      <p class="subtitle">
-        @if (store.loading()) {
-          Loading catalog…
-        } @else {
-          {{ store.platforms().length }} platform(s) · {{ store.games().length }} game(s)
-          @if (store.runningGameId(); as running) {
-            · running: {{ running }}
+    <app-background />
+    <div class="app">
+      <app-header />
+      <main class="launcher">
+        <h1 class="title">arch-gaming-launcher</h1>
+        <p class="subtitle">
+          @if (store.loading()) {
+            Loading catalog…
+          } @else {
+            {{ store.platforms().length }} platform(s) · {{ store.games().length }} game(s)
+            @if (store.runningGameId(); as running) {
+              · running: {{ running }}
+            }
           }
-        }
-      </p>
-      @for (toast of store.toasts(); track toast.id) {
-        <p class="toast" [class.toast-error]="toast.kind === 'error'">{{ toast.message }}</p>
-      }
-    </main>
+        </p>
+      </main>
+      <app-footer [controllers]="store.controllers()" />
+    </div>
+    @for (toast of store.toasts(); track toast.id) {
+      <p class="toast" [class.toast-error]="toast.kind === 'error'">{{ toast.message }}</p>
+    }
   `,
   styles: `
     :host {
@@ -39,12 +48,21 @@ import { LauncherStore } from './core/launcher-store';
       background: radial-gradient(circle at 30% 20%, #23262e 0%, #101216 60%);
     }
 
+    .app {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      width: 100%;
+      height: 100vh;
+    }
+
     .launcher {
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      height: 100%;
+      min-height: 0;
       gap: 0.5rem;
     }
 
@@ -54,17 +72,21 @@ import { LauncherStore } from './core/launcher-store';
     }
 
     .subtitle {
-      color: #8b909c;
+      color: var(--color-text-muted, #8b909c);
     }
 
     .toast {
-      padding: 0.25rem 0.75rem;
-      border-radius: 4px;
-      background: rgb(255 255 255 / 8%);
+      position: fixed;
+      top: 7.5rem;
+      right: 4rem;
+      z-index: 15;
+      padding: 0.7rem 1.4rem;
+      border-radius: 0.5rem;
+      background: var(--color-primary, #2f7bff);
     }
 
     .toast-error {
-      background: rgb(224 87 87 / 25%);
+      background: var(--color-accent, #e05757);
     }
   `,
 })
