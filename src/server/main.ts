@@ -17,7 +17,11 @@
  *    human-readable message goes to stderr and the process exits 1 — the
  *    ready line never appears.
  * 4. `SIGTERM`/`SIGINT` triggers a graceful stop (controller source, running
- *    game, transport, bus) and exit 0; a second signal force-exits.
+ *    game, transport, bus) and exit 0; a second signal force-exits. The
+ *    signal handlers are installed BEFORE the ready line is ever written,
+ *    so a consumer that acts on the ready line immediately can never race
+ *    the handler installation: if the ready line was observed, graceful
+ *    signal handling is already armed.
  *
  * The module only self-starts when it is the entry point (`import.meta.main`),
  * so tests and the Electron main process can import its helpers safely.
@@ -36,13 +40,19 @@ export function formatReadyLine(port: number, assetsDir: string): string {
 }
 
 /**
- * Bootstrap the real composition, print the ready line and install the
- * signal handlers. Resolves with the running handle.
+ * Bootstrap the real composition, install the signal handlers and print the
+ * ready line. Resolves with the running handle.
+ *
+ * ORDERING IS LOAD-BEARING: handlers go in BEFORE the ready line. Consumers
+ * (the U09 shell, tests) react to the ready line right away; writing the
+ * line first would let a SIGTERM/SIGINT land in the gap before the handlers
+ * exist, and the default signal action would kill the process (exit code
+ * null, not 0).
  */
 export async function runStandaloneServer(): Promise<LauncherHandle> {
   const handle = await bootstrap();
-  process.stdout.write(`${formatReadyLine(handle.port, handle.assetsDir)}\n`);
   installSignalHandlers(handle);
+  process.stdout.write(`${formatReadyLine(handle.port, handle.assetsDir)}\n`);
   return handle;
 }
 

@@ -76,6 +76,16 @@ interface FinishedInfo {
   stderr: string;
 }
 
+interface SpawnOptions {
+  /**
+   * Signal sent SYNCHRONOUSLY in the moment the ready line is parsed —
+   * zero event-loop hops. This is the tightest possible consumer (exactly
+   * what the U09 shell does) and the only reliable way to catch a process
+   * that arms its signal handlers after announcing readiness.
+   */
+  signalOnReady?: NodeJS.Signals;
+}
+
 interface SpawnedLauncher {
   child: ChildProcess;
   /** Resolves on the ready line; rejects if the process dies before it. */
@@ -84,7 +94,7 @@ interface SpawnedLauncher {
   finished: Promise<FinishedInfo>;
 }
 
-function spawnLauncher(workspace: string, env: Record<string, string>): SpawnedLauncher {
+function spawnLauncher(workspace: string, env: Record<string, string>, options: SpawnOptions = {}): SpawnedLauncher {
   const child = spawn(process.execPath, [bundlePath], {
     cwd: workspace,
     env: { ...process.env, ...env },
@@ -112,6 +122,11 @@ function spawnLauncher(workspace: string, env: Record<string, string>): SpawnedL
     for (const line of stdout.split('\n')) {
       if (!readySeen && line.startsWith(READY_LINE_PREFIX)) {
         readySeen = true;
+        // Fire BEFORE resolving: the signal must reach the child in the
+        // same tick the ready line is observed, with no scheduling gap.
+        if (options.signalOnReady !== undefined) {
+          child.kill(options.signalOnReady);
+        }
         resolveReady(JSON.parse(line.slice(READY_LINE_PREFIX.length)) as ReadyInfo);
       }
     }
@@ -264,14 +279,43 @@ describe('main.ts standalone entry', () => {
   );
 
   it(
-    'SIGINT also shuts down cleanly (exit 0)',
+    'SIGINT sent the instant the ready line is seen still exits 0 (no handler race)',
     async () => {
       const workspace = makeWorkspace(null);
-      const launcher = spawnLauncher(workspace, { GAMELAUNCHER_PORT: '0', GAMELAUNCHER_DRY_RUN: '1' });
+      const launcher = spawnLauncher(
+        workspace,
+        { GAMELAUNCHER_PORT: '0', GAMELAUNCHER_DRY_RUN: '1' },
+        { signalOnReady: 'SIGINT' },
+      );
       await launcher.ready;
-      launcher.child.kill('SIGINT');
       expect((await launcher.finished).code).toBe(0);
     },
     30_000,
+  );
+
+  /**
+   * Regression (ready-line/signal-handler race): a consumer that acts on the
+   * ready line synchronously — like the U09 shell killing the server right
+   * away — must never hit the window where the process announced itself but
+   * has not installed its SIGTERM handler yet. Old ordering (ready line
+   * first, handlers second) loses this race under load: the child dies from
+   * the default signal action and the exit code is null, not 0.
+   */
+  it(
+    'stress: ready line then immediate SIGTERM always exits 0',
+    async () => {
+      for (let round = 1; round <= 3; round++) {
+        const workspace = makeWorkspace(null);
+        const launcher = spawnLauncher(
+          workspace,
+          { GAMELAUNCHER_PORT: '0', GAMELAUNCHER_DRY_RUN: '1' },
+          { signalOnReady: 'SIGTERM' },
+        );
+        await launcher.ready;
+        const done = await launcher.finished;
+        expect({ round, code: done.code }).toEqual({ round, code: 0 });
+      }
+    },
+    60_000,
   );
 });
