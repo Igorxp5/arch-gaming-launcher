@@ -37,7 +37,7 @@ import {
   type DeviceMatchRule,
   type InputDeviceIdentity,
 } from '../../contracts/device-rules';
-import type { ControllerAction } from '../../contracts/view-models';
+import type { ControllerAction, ControllerDeviceViewModel } from '../../contracts/view-models';
 import type { ServerBus } from '../bus';
 import type { Logger } from '../transport/logger';
 
@@ -250,6 +250,18 @@ export class ControllerService {
   /** Contract indexes of the currently accepted devices. */
   connectedIndexes(): number[] {
     return [...this.devices.keys()];
+  }
+
+  /**
+   * Snapshot of the currently accepted controllers as view models. Used to
+   * replay `controller_connected` to a client that connects after the devices
+   * were already enumerated at startup (before the transport was listening).
+   */
+  connectedControllers(): ControllerDeviceViewModel[] {
+    return [...this.devices.entries()].map(([index, device]) => ({
+      index,
+      name: device.identity.name,
+    }));
   }
 
   private onDeviceConnected(identity: InputDeviceIdentity, index: number): void {

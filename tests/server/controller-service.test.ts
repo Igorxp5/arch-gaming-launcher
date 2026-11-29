@@ -185,6 +185,21 @@ describe('ControllerService lifecycle', () => {
     expect(service.connectedIndexes()).toEqual([]);
   });
 
+  it('exposes accepted controllers as view models for connect-time replay', async () => {
+    const { source, service } = setup();
+    await service.start();
+
+    source.connect(identity({ name: 'vpad Slot 1' }), 0);
+    source.connect(identity({ name: 'Another Pad' }), 2);
+    expect(service.connectedControllers()).toEqual([
+      { index: 0, name: 'vpad Slot 1' },
+      { index: 2, name: 'Another Pad' },
+    ]);
+
+    source.disconnect(0);
+    expect(service.connectedControllers()).toEqual([{ index: 2, name: 'Another Pad' }]);
+  });
+
   it('emits nothing after stop and clears repeat timers', async () => {
     const { events, source, service, clock } = setup({ repeatIntervalMs: 100 });
     await service.start();

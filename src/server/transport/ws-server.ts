@@ -24,6 +24,7 @@ import { WebSocket, WebSocketServer, type RawData } from 'ws';
 
 import { buildEventEnvelope } from '../../contracts/envelopes';
 import type { EventName, EventPayloadMap } from '../../contracts/events';
+import type { ControllerDeviceViewModel } from '../../contracts/view-models';
 import type { ServerBus, Unsubscribe } from '../bus';
 import type { ActionRouter } from './router';
 import { NOOP_LOGGER, type Logger } from './logger';
@@ -53,6 +54,13 @@ export interface WsTransportOptions {
   router: ActionRouter;
   /** Bus whose events are broadcast to every client. */
   bus: ServerBus;
+  /**
+   * Optional provider of the currently-connected controllers. When set, a
+   * freshly connected client is replayed one `controller_connected` event per
+   * device, so a controller that was present before the transport started
+   * listening (enumerated during `bootstrap`) is still visible to it.
+   */
+  connectedControllersProvider?: () => readonly ControllerDeviceViewModel[];
   logger?: Logger;
 }
 
@@ -62,6 +70,9 @@ export class WsTransport {
   private readonly logger: Logger;
   private readonly portOption: number;
   private readonly maxMessageBytes: number;
+  private readonly connectedControllersProvider:
+    | (() => readonly ControllerDeviceViewModel[])
+    | null;
 
   private wss: WebSocketServer | null = null;
   private starting: Promise<number> | null = null;
@@ -74,6 +85,7 @@ export class WsTransport {
     this.router = options.router;
     this.bus = options.bus;
     this.logger = options.logger ?? NOOP_LOGGER;
+    this.connectedControllersProvider = options.connectedControllersProvider ?? null;
   }
 
   /** Bound port, or `null` before {@link start} / after {@link close}. */
@@ -195,6 +207,8 @@ export class WsTransport {
     this.clients.add(socket);
     this.logger.debug(`client connected (${this.clients.size} total)`);
 
+    this.replayConnectedControllers(socket);
+
     socket.on('message', (data: RawData, isBinary: boolean) => {
       void this.onMessage(socket, data, isBinary);
     });
@@ -206,6 +220,29 @@ export class WsTransport {
       this.clients.delete(socket);
       this.logger.debug(`client disconnected (${this.clients.size} total)`);
     });
+  }
+
+  /**
+   * Replay `controller_connected` to a single freshly-connected client for
+   * every currently-accepted controller. Controllers enumerated during
+   * `bootstrap` (before this socket existed) are otherwise invisible to it.
+   */
+  private replayConnectedControllers(socket: WebSocket): void {
+    if (!this.connectedControllersProvider) return;
+    let devices: readonly ControllerDeviceViewModel[];
+    try {
+      devices = this.connectedControllersProvider();
+    } catch (error) {
+      this.logger.debug('controller replay provider failed', error);
+      return;
+    }
+    for (const device of devices) {
+      try {
+        this.send(socket, JSON.stringify(buildEventEnvelope('controller_connected', { device })));
+      } catch (error) {
+        this.logger.debug(`controller replay failed for index ${device.index}`, error);
+      }
+    }
   }
 
   private async onMessage(socket: WebSocket, data: RawData, isBinary: boolean): Promise<void> {

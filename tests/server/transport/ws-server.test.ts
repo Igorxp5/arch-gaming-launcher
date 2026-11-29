@@ -629,6 +629,57 @@ describe('WsTransport oversized frames (S07 guard)', () => {
   });
 });
 
+describe('WsTransport controller replay on connect', () => {
+  it('replays controller_connected to a client that connects after the device', async () => {
+    // The provider stands in for controllers already enumerated at startup,
+    // before any client existed — exactly the bootstrap ordering (controller
+    // source starts before the transport listens).
+    const devices = [
+      { index: 0, name: 'vpad Slot 1' },
+      { index: 1, name: 'Second Pad' },
+    ];
+    transport = new WsTransport({
+      port: 0,
+      router: routerWithListGames(),
+      bus: new EventBus(),
+      connectedControllersProvider: () => devices,
+    });
+    const port = await transport.start();
+
+    const client = await connect(port);
+    const first = await client.next();
+    expect(first).toMatchObject({
+      kind: 'event',
+      event: 'controller_connected',
+      payload: { device: { index: 0, name: 'vpad Slot 1' } },
+    });
+    const second = await client.next();
+    expect(second).toMatchObject({
+      kind: 'event',
+      event: 'controller_connected',
+      payload: { device: { index: 1, name: 'Second Pad' } },
+    });
+  });
+
+  it('sends nothing when there are no controllers to replay', async () => {
+    transport = new WsTransport({
+      port: 0,
+      router: routerWithListGames(),
+      bus: new EventBus(),
+      connectedControllersProvider: () => [],
+    });
+    const port = await transport.start();
+
+    const client = await connect(port);
+    // A normal action still works and returns only its own reply (no stray
+    // controller_connected frames were injected).
+    client.send(JSON.stringify(buildActionEnvelope('list_games', {}, 'r1')));
+    const reply = await client.next();
+    expect(reply).toMatchObject({ kind: 'reply', correlationId: 'r1', ok: true });
+    expect(client.drain()).toEqual([]);
+  });
+});
+
 /** WebSocket connection attempt against an arbitrary host (for the bind check). */
 function connectOn(host: string, port: number): Promise<void> {
   return new Promise<void>((resolve, reject) => {

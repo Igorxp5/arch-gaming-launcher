@@ -313,7 +313,15 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Launche
   const controller = new ControllerService({ bus, source, rules: config.controller, logger });
   await controller.start();
 
-  const transport = createWsTransport({ port: config.server.port, router, bus, logger });
+  const transport = createWsTransport({
+    port: config.server.port,
+    router,
+    bus,
+    logger,
+    // Replay already-enumerated controllers to clients that connect after
+    // startup (the controller source starts before the transport listens).
+    connectedControllersProvider: () => controller.connectedControllers(),
+  });
   let port: number;
   try {
     port = await transport.start();

@@ -3,7 +3,9 @@
  *
  * A client drops abruptly (raw socket destroy, no close handshake) while
  * events keep flowing, a fresh client connects in its place, and the server
- * is healthy throughout. A late client only ever sees SUBSEQUENT events.
+ * is healthy throughout. A late client sees its replay of CURRENT controller
+ * state (so a controller already connected is not lost on reconnect), plus
+ * only SUBSEQUENT events from then on. Transient game state is never replayed.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -15,7 +17,7 @@ afterEach(async () => {
 });
 
 describe('abrupt client drop and reconnect', () => {
-  it('keeps broadcasting, replays nothing to the reconnecting client, stays healthy', async () => {
+  it('keeps broadcasting, replays current controller state to the reconnecting client, stays healthy', async () => {
     const harness = await startHarness();
     const dying = await harness.connect();
     const bystander = await harness.connect();
@@ -38,18 +40,28 @@ describe('abrupt client drop and reconnect', () => {
     harness.source.connect('vpad', 2);
     expect((await bystander.nextEvent()).event).toBe('controller_connected');
 
-    // Reconnect as a fresh client: it gets NOTHING that happened while away.
+    // Reconnect as a fresh client: it gets a replay of CURRENT controller state
+    // (the pad connected at index 2 while it was away), but NOT the transient
+    // game events that happened while it was gone.
     const late = await harness.connect();
-    expect(late.events()).toEqual([]);
+    expect(late.events()).toEqual([
+      { event: 'controller_connected', payload: { device: { index: 2, name: 'vpad' } } },
+    ]);
 
     // …and only subsequent events from here on.
     harness.source.connect('vpad', 3);
+    // The replayed pad (index 2) arrives first, then the live connection.
+    expect(await late.nextEvent()).toEqual({
+      event: 'controller_connected',
+      payload: { device: { index: 2, name: 'vpad' } },
+    });
     expect(await late.nextEvent()).toEqual({
       event: 'controller_connected',
       payload: { device: { index: 3, name: 'vpad' } },
     });
     await sleep(80);
-    expect(late.events()).toHaveLength(1);
+    // The replayed pad (index 2) + the newly connected one (index 3), nothing else.
+    expect(late.events()).toHaveLength(2);
 
     // The server is fully healthy for the new client: full action surface.
     const games = await late.call('list_games', {});

@@ -545,6 +545,26 @@ describe('bootstrap', () => {
     await handle.stop();
     expect(handle.address).toBeNull();
   });
+
+  it('replays an already-connected controller to a client that connects later (startup gap)', async () => {
+    // The controller source enumerates devices during bootstrap, BEFORE the
+    // transport is listening and before any client exists. A client that
+    // connects afterwards must still learn about that controller.
+    const source = new FakeControllerSource();
+    const handle = await bootstrap(bootstrapOptions({ controllerSource: source }));
+    handles.push(handle);
+
+    // Device appears with no client connected yet (its live event goes nowhere).
+    source.connect({ name: 'vpad Slot 1' }, 0);
+
+    const client = new TestClient(handle.port);
+    clients.push(client);
+    await client.opened;
+
+    const event = await client.nextEvent();
+    expect(event.event).toBe('controller_connected');
+    expect(event.payload).toEqual({ device: { index: 0, name: 'vpad Slot 1' } });
+  });
 });
 
 // ---------------------------------------------------------------------------
