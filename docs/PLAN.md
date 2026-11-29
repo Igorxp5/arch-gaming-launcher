@@ -68,7 +68,7 @@ U07 ──> U08 ─────────────────────�
 | U03 | UI | Header, footer and background components | U01 | done |
 | U04 | UI | Game lanes, cards and details panel | U02, U03 | done |
 | U05 | UI | Launch, power, screen-off and toast overlays | U02, U04 | done |
-| U06 | UI | UI-to-server wiring (actions and events) | U02, U05 | todo |
+| U06 | UI | UI-to-server wiring (actions and events) | U02, U05 | done |
 | U07 | UI | UI interaction test suite in jsdom | U03–U06 | todo |
 | U08 | UI | Visual parity review against `UI_REFERENCE.html` | U07 | todo |
 | U09 | Shell | Electron shell: `app://`, server supervisor and window | F01, S06, U06 | todo |

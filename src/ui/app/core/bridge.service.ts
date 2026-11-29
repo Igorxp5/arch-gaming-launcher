@@ -2,24 +2,33 @@
  * `BridgeService` — maps transport traffic to store updates.
  *
  * Subscribes to the parsed event stream of `WsClientService` and writes the
- * resulting state into `LauncherStore`; exposes the one boot action
- * (`loadGames`) plus typed action helpers. Components never talk to the
- * transport — they read the store (and, from U06 on, emit intents that the
- * composition layer routes here).
+ * resulting state into `LauncherStore`: catalog, running game, overlay mode
+ * (the composition layer owns store-mode changes like closing the launch
+ * overlay on `game_started`), controller list, toasts — and routes
+ * `controller_input` presses/repeats into `NavigationService` so gamepad
+ * input navigates through the SAME focus machine as the keyboard.
+ * Exposes the boot action (`loadGames`) plus `refreshGames`, which the
+ * reconnect watcher also uses: after the socket has been up, dropped and
+ * come back up, the catalog is re-requested exactly once per reconnect.
+ * Components never talk to the transport — they read the store, and machine
+ * effects are executed by `EffectsService`.
  */
-import { Injectable, inject } from '@angular/core';
-import type { ListGamesResult } from '../../../contracts';
+import { Injectable, effect, inject } from '@angular/core';
+import type { GameClosedPayload, ListGamesResult } from '../../../contracts';
 import { LauncherStore } from './launcher-store';
+import { NavigationService } from './navigation.service';
 import { WsClientService, type ServerEvent } from './ws-client.service';
 
 @Injectable({ providedIn: 'root' })
 export class BridgeService {
   private readonly ws = inject(WsClientService);
   private readonly store = inject(LauncherStore);
+  private readonly navigation = inject(NavigationService);
   private booted = false;
 
   constructor() {
     this.ws.events$.subscribe((event) => this.applyEvent(event));
+    this.watchReconnects();
   }
 
   /** Connect the socket and request the catalog — exactly once per boot. */
@@ -42,31 +51,89 @@ export class BridgeService {
     }
   }
 
+  /**
+   * U01 follow-up: watch the transport's `connected()` signal and refresh
+   * the catalog ONCE per reconnect — i.e. on every false→true transition
+   * that happens after the socket has already been up once (the initial
+   * connection is covered by `loadGames`).
+   */
+  private watchReconnects(): void {
+    let everConnected = false;
+    let wasConnected = false;
+    effect(() => {
+      const connected = this.ws.connected();
+      if (connected && everConnected && !wasConnected) void this.refreshGames();
+      wasConnected = connected;
+      if (connected) everConnected = true;
+    });
+  }
+
   private applyEvent(event: ServerEvent): void {
     switch (event.event) {
       case 'game_started':
         this.store.setRunningGameId(event.payload.gameId);
+        // Closing the launch overlay on start is a composition-layer mode
+        // change; NavigationService treats the store mode as truth.
+        this.store.setMode('main');
+        this.store.pushToast('info', `${this.titleFor(event.payload.gameId)} started`);
         break;
       case 'game_closed':
         this.store.setRunningGameId(null);
+        this.pushClosedToast(event.payload);
         break;
       case 'game_open_failed':
         this.store.setRunningGameId(null);
+        // Fallback overlay close: usually the failed `open_game` reply (or
+        // this event) already left `launching`; be idempotent about it.
+        if (this.store.mode() === 'launching') this.store.setMode('main');
         this.store.pushToast('error', event.payload.message);
         break;
       case 'controller_connected':
         this.store.addController(event.payload.device);
+        this.store.pushToast('info', `Controller connected: ${event.payload.device.name}`);
         break;
       case 'controller_disconnected':
         this.store.removeController(event.payload.index);
         break;
       case 'controller_input':
         this.store.setControllerInput(event.payload);
+        // Presses AND repeats navigate (held D-pad auto-repeat); release
+        // phases are ignored, mirroring keydown-only keyboard input.
+        if (event.payload.phase !== 'release') {
+          this.navigation.handleAction(event.payload.action);
+        }
         break;
+    }
+  }
+
+  /** Game title for a toast, falling back to the raw id. */
+  private titleFor(gameId: string): string {
+    return this.store.gameById().get(gameId)?.title ?? gameId;
+  }
+
+  /** Graceful exits toast as info; crashes/signals as error. */
+  private pushClosedToast(payload: GameClosedPayload): void {
+    const title = this.titleFor(payload.gameId);
+    const duration = formatDuration(payload.durationMs);
+    if (payload.signal !== null) {
+      this.store.pushToast('error', `${title} was terminated by ${payload.signal} after ${duration}`);
+    } else if (payload.exitCode !== 0) {
+      this.store.pushToast('error', `${title} exited with code ${payload.exitCode} after ${duration}`);
+    } else {
+      this.store.pushToast('info', `${title} closed after ${duration}`);
     }
   }
 }
 
 function describeError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/** Format a run time as `45s` or `2m 03s`. */
+function formatDuration(ms: number): string {
+  const totalSeconds = Math.round(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (minutes === 0) return `${totalSeconds}s`;
+  return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
 }

@@ -10,6 +10,7 @@ import { PowerDialogComponent, type PowerDialogFocus } from './components/power-
 import { ScreenOffComponent } from './components/screen-off.component';
 import { ToastComponent } from './components/toast.component';
 import { BridgeService } from './core/bridge.service';
+import { EffectsService } from './core/effects.service';
 import { LauncherStore } from './core/launcher-store';
 import { NavigationService } from './core/navigation.service';
 
@@ -30,8 +31,8 @@ import { NavigationService } from './core/navigation.service';
  * - `focused` (click on an unfocused card): dispatched as the shortest
  *   sequence of semantic nav actions (lanes first, then within the lane);
  * - `selected` (click on the focused card): dispatched as `ok`, which the
- *   machine turns into mode `launching` + an `openGame` EFFECT. The effect
- *   itself is executed by U05/U06 via `NavigationService.effects$`.
+ *   machine turns into mode `launching` + an `openGame` EFFECT, executed by
+ *   `EffectsService` through `NavigationService.effects$`.
  */
 @Component({
   selector: 'app-root',
@@ -134,6 +135,8 @@ export class AppComponent {
   private readonly bridge = inject(BridgeService);
   /** Instantiating it wires keyboard input into the focus machine. */
   private readonly navigation = inject(NavigationService);
+  /** Instantiating it executes the machine's emitted effects (U06). */
+  private readonly effects = inject(EffectsService);
 
   /** Game under the current store focus (null when lanes/cards are empty). */
   readonly focusedGame = computed<GameViewModel | null>(() => {
@@ -171,7 +174,7 @@ export class AppComponent {
   /** Route a click on the focused card as `ok`: machine emits `openGame`. */
   onCardSelected(): void {
     // The machine enters mode `launching` and EMITS the `openGame` effect;
-    // U05/U06 execute it (this is the documented no-op execution point).
+    // `EffectsService` executes it (one `open_game` action, U06).
     this.navigation.handleAction('ok');
   }
 
