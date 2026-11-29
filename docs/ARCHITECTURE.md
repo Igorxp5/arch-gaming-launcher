@@ -134,6 +134,7 @@ env vars  >  config/launcher.yaml  >  built-in defaults (DEFAULT_LAUNCHER_CONFIG
 ```
 
 - `GAMELAUNCHER_CONFIG` — path to the YAML file (default `config/launcher.yaml`).
+- `GAMELAUNCHER_GAMES` — path to the games catalog (default `config/games.yaml`).
 - `GAMELAUNCHER_PORT` — overrides `server.port`.
 - `GAMELAUNCHER_DRY_RUN` — overrides `server.dryRun` (`1`/`true` enables).
 - Missing file → defaults. Malformed file (bad `version`, unknown keys,

@@ -25,8 +25,10 @@ import type { InputDeviceIdentity } from '../../src/contracts/device-rules';
 import {
   bootstrap,
   createDryRunProcessRunner,
+  GAMES_PATH_ENV_VAR,
   LauncherConfigError,
   loadLauncherConfig,
+  resolveGamesConfigPath,
   type BootstrapOptions,
   type LauncherHandle,
 } from '../../src/server/bootstrap';
@@ -69,6 +71,30 @@ function makeWorkspace(launcherYaml: string): { dir: string; launcherPath: strin
   writeFileSync(launcherPath, launcherYaml);
   return { dir, launcherPath };
 }
+
+/** Temp dir with a SINGLE-platform `games.yaml` distinct from the fixture. */
+function makeGamesFile(contents: string): { dir: string; gamesPath: string } {
+  const dir = mkdtempSync(join(tmpdir(), 's06-games-'));
+  tempDirs.push(dir);
+  const gamesPath = join(dir, 'games.yaml');
+  writeFileSync(gamesPath, contents);
+  return { dir, gamesPath };
+}
+
+const ALT_GAMES_YAML = [
+  'version: 1',
+  'platforms:',
+  '  - id: xbox',
+  '    title: Xbox',
+  '    games:',
+  '      - id: xbox/halo',
+  '        title: Halo',
+  '        players: single',
+  '        launch:',
+  '          command: xemu',
+  '          args: []',
+  '',
+].join('\n');
 
 // ---------------------------------------------------------------------------
 // Test client (real ws client; replies matched by correlationId, events queued)
@@ -518,6 +544,83 @@ describe('bootstrap', () => {
     await handle.stop();
     await handle.stop();
     expect(handle.address).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// resolveGamesConfigPath (GAMELAUNCHER_GAMES)
+// ---------------------------------------------------------------------------
+
+describe('resolveGamesConfigPath', () => {
+  it('defaults to config/games.yaml when neither the option nor the env is set', () => {
+    expect(resolveGamesConfigPath(undefined, {}, '/base')).toBe('/base/config/games.yaml');
+  });
+
+  it('treats an empty GAMELAUNCHER_GAMES as unset (falls back to the default)', () => {
+    expect(resolveGamesConfigPath(undefined, { [GAMES_PATH_ENV_VAR]: '' }, '/base')).toBe(
+      '/base/config/games.yaml',
+    );
+  });
+
+  it('lets GAMELAUNCHER_GAMES override the default', () => {
+    expect(
+      resolveGamesConfigPath(undefined, { [GAMES_PATH_ENV_VAR]: '/custom/games.yaml' }, '/base'),
+    ).toBe('/custom/games.yaml');
+  });
+
+  it('resolves a relative GAMELAUNCHER_GAMES against cwd', () => {
+    expect(
+      resolveGamesConfigPath(undefined, { [GAMES_PATH_ENV_VAR]: 'other/games.yaml' }, '/base'),
+    ).toBe('/base/other/games.yaml');
+  });
+
+  it('prefers an explicit path over GAMELAUNCHER_GAMES', () => {
+    expect(
+      resolveGamesConfigPath('/explicit/games.yaml', { [GAMES_PATH_ENV_VAR]: '/env/games.yaml' }, '/base'),
+    ).toBe('/explicit/games.yaml');
+  });
+});
+
+describe('bootstrap games catalog path (GAMELAUNCHER_GAMES)', () => {
+  it('loads the catalog named by GAMELAUNCHER_GAMES instead of the default', async () => {
+    const { dir, gamesPath } = makeGamesFile(ALT_GAMES_YAML);
+    const handle = await bootstrap(
+      bootstrapOptions({
+        env: { GAMELAUNCHER_CONFIG: '/nonexistent/launcher.yaml', GAMELAUNCHER_GAMES: gamesPath },
+        gamesConfigPath: undefined,
+      }),
+    );
+    handles.push(handle);
+
+    // The alternate catalog has no assetsDir override and sits directly in `dir`.
+    expect(handle.assetsDir).toBe(resolvePath(dir));
+    const client = new TestClient(handle.port);
+    clients.push(client);
+    await client.opened;
+    const reply = await client.call('list_games', {});
+    const result = (reply as { result: ListGamesResult }).result;
+    expect(result.platforms.map((p) => p.id)).toEqual(['xbox']);
+    expect(result.platforms[0]!.games.map((g) => g.id)).toContain('xbox/halo');
+  });
+
+  it('lets an explicit gamesConfigPath option win over GAMELAUNCHER_GAMES', async () => {
+    const { gamesPath } = makeGamesFile(ALT_GAMES_YAML);
+    const handle = await bootstrap(
+      bootstrapOptions({
+        env: { GAMELAUNCHER_GAMES: gamesPath },
+        gamesConfigPath: fileURLToPath(GAMES_FIXTURE),
+      }),
+    );
+    handles.push(handle);
+
+    // The fixture catalog (not the alternate one) was loaded.
+    expect(handle.assetsDir).toBe(resolvePath(fileURLToPath(new URL('../assets', GAMES_FIXTURE))));
+    const client = new TestClient(handle.port);
+    clients.push(client);
+    await client.opened;
+    const reply = await client.call('list_games', {});
+    const result = (reply as { result: ListGamesResult }).result;
+    expect(result.platforms.map((p) => p.id)).toEqual(['steam', 'gog', 'ps2']);
   });
 });
 

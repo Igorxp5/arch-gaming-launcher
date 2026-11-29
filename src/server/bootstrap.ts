@@ -60,6 +60,8 @@ export const DEFAULT_LAUNCHER_CONFIG_PATH = 'config/launcher.yaml';
 
 /** Env var overriding the `launcher.yaml` path. */
 export const CONFIG_PATH_ENV_VAR = 'GAMELAUNCHER_CONFIG';
+/** Env var overriding the `games.yaml` catalog path. */
+export const GAMES_PATH_ENV_VAR = 'GAMELAUNCHER_GAMES';
 /** Env var overriding `server.port`. */
 export const PORT_ENV_VAR = 'GAMELAUNCHER_PORT';
 /** Env var overriding `server.dryRun` (see `isDryRunEnabled`). */
@@ -143,6 +145,25 @@ function cloneConfig(config: LauncherConfig): LauncherConfig {
   };
 }
 
+/**
+ * Resolve the `games.yaml` catalog path. Mirrors the `launcher.yaml` path
+ * logic: an explicit `explicit` path (used by tests) wins; otherwise the
+ * `GAMELAUNCHER_GAMES` env var, when set to a non-empty value, overrides the
+ * default `config/games.yaml`. Relative paths resolve against `cwd`
+ * (default `process.cwd()`); absolute paths are used as-is.
+ */
+export function resolveGamesConfigPath(
+  explicit: string | undefined,
+  env: NodeJS.ProcessEnv,
+  cwd: string = process.cwd(),
+): string {
+  const envPath = env[GAMES_PATH_ENV_VAR];
+  const candidate =
+    explicit ??
+    (typeof envPath === 'string' && envPath.length > 0 ? envPath : DEFAULT_GAMES_CONFIG_PATH);
+  return resolvePath(cwd, candidate);
+}
+
 function applyEnvOverrides(config: LauncherConfig, env: NodeJS.ProcessEnv, configPath: string): LauncherConfig {
   const result = cloneConfig(config);
 
@@ -205,7 +226,7 @@ export interface BootstrapOptions {
   env?: NodeJS.ProcessEnv;
   /** Logger. Defaults to a console logger at `logging.level`. */
   logger?: Logger;
-  /** Games catalog path. Defaults to `config/games.yaml` (tests point at fixtures). */
+  /** Games catalog path. Defaults to `GAMELAUNCHER_GAMES`, then `config/games.yaml` (tests point at fixtures). */
   gamesConfigPath?: string;
   /** Process-runner override. Defaults to the Linux adapter (or the dry-run fake). */
   processRunner?: ProcessRunner;
@@ -259,8 +280,9 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Launche
   });
   const router = new ActionRouter({ logger });
 
-  // Lazily loaded per run: tests can point this at fixture catalogs.
-  const games = loadGamesRepository(options.gamesConfigPath ?? DEFAULT_GAMES_CONFIG_PATH);
+  // Lazily loaded per run: tests can point this at fixture catalogs, the
+  // GAMELAUNCHER_GAMES env var overrides the default path.
+  const games = loadGamesRepository(resolveGamesConfigPath(options.gamesConfigPath, env));
 
   const runner: ProcessRunner =
     options.processRunner ??

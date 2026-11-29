@@ -11,6 +11,7 @@
 #
 # Environment overrides:
 #   GAMELAUNCHER_CONFIG    path to this file (default: config/launcher.yaml)
+#   GAMELAUNCHER_GAMES     path to the games catalog (default: config/games.yaml)
 #   GAMELAUNCHER_PORT      overrides server.port
 #   GAMELAUNCHER_DRY_RUN   overrides server.dryRun (1/true enables)
 

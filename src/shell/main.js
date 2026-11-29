@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { app, dialog, ipcMain, protocol } from 'electron';
 
 import { attachAppProtocol, buildUiUrl, registerAppSchemePrivileges } from './app-protocol.js';
+import { forwardedEnv } from './forwarded-env.js';
 import { registerShellIpc } from './ipc-main.js';
 import { ServerProcess } from './server-process.js';
 import { createKioskWindow } from './window.js';
@@ -45,19 +46,6 @@ const logger = {
   error: (message) => console.error(`[shell] ${message}`),
   /* eslint-enable no-console */
 };
-
-/** Launcher env vars forwarded to the server child (never invented here). */
-const FORWARDED_ENV = ['GAMELAUNCHER_CONFIG', 'GAMELAUNCHER_DRY_RUN'];
-
-function forwardedEnv() {
-  /** @type {Record<string, string>} */
-  const env = {};
-  for (const key of FORWARDED_ENV) {
-    const value = process.env[key];
-    if (value !== undefined) env[key] = value;
-  }
-  return env;
-}
 
 /** @type {ServerProcess | null} */
 let serverProcess = null;

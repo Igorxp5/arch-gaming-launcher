@@ -5,7 +5,7 @@
  *
  * 1. The shell spawns `node dist/server/main.js` (or calls `bootstrap()`
  *    directly) with the optional env vars `GAMELAUNCHER_CONFIG`,
- *    `GAMELAUNCHER_PORT` and `GAMELAUNCHER_DRY_RUN` (see
+ *    `GAMELAUNCHER_GAMES`, `GAMELAUNCHER_PORT` and `GAMELAUNCHER_DRY_RUN` (see
  *    `config/launcher.yaml.example`).
  * 2. At the default logging level the transport logs noise to stdout, so the
  *    handshake is NOT necessarily the first line: consumers must scan stdout
