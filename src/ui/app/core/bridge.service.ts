@@ -73,8 +73,11 @@ export class BridgeService {
       case 'game_started':
         this.store.setRunningGameId(event.payload.gameId);
         // Closing the launch overlay on start is a composition-layer mode
-        // change; NavigationService treats the store mode as truth.
-        this.store.setMode('main');
+        // change; NavigationService treats the store mode as truth. Only
+        // from `launching`, though: a broadcast must never tear down the
+        // power dialog or wake the off screen (same guard as the
+        // game_open_failed fallback below).
+        if (this.store.mode() === 'launching') this.store.setMode('main');
         this.store.pushToast('info', `${this.titleFor(event.payload.gameId)} started`);
         break;
       case 'game_closed':
