@@ -1,0 +1,10 @@
+/* Design tokens — colors, type and spacing shared by all components.
+   Values mirror docs/UI_REFERENCE.html; U03–U05 extend this set. */
+:root {
+  --color-bg: #101216;
+  --color-bg-elevated: #23262e;
+  --color-text: #e8e6e1;
+  --color-text-muted: #8b909c;
+  --color-accent: #e05757;
+  --font-ui: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}

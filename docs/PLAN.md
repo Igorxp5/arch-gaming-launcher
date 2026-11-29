@@ -63,7 +63,7 @@ U07 ──> U08 ─────────────────────�
 | S05 | Server | Controller service, Linux input adapter and controller events | S01 | todo |
 | S06 | Server | Server composition, standalone entry and ready handshake | S01–S05 | todo |
 | S07 | Server | Server integration and hardening suite | S06 | todo |
-| U01 | UI | Angular app skeleton and core services | F02 | todo |
+| U01 | UI | Angular app skeleton and core services | F02 | done |
 | U02 | UI | Focus machine and keyboard navigation | U01 | todo |
 | U03 | UI | Header, footer and background components | U01 | todo |
 | U04 | UI | Game lanes, cards and details panel | U02, U03 | todo |

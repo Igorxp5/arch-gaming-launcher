@@ -1,0 +1,128 @@
+/**
+ * `LauncherStore` — the single signals-based state container of the UI.
+ *
+ * Holds ONLY state (no business rules, no transport): the game catalog,
+ * running-game id, UI mode, focus placeholder, controller state and
+ * toasts/errors. Core services write through the narrow update methods
+ * below; components read the read-only signals. The real focus machine
+ * arrives in U02 — `FocusState` here is only a placeholder shape.
+ */
+import { Injectable, computed, signal } from '@angular/core';
+import type {
+  ControllerDeviceViewModel,
+  ControllerInputPayload,
+  GameViewModel,
+  ListGamesResult,
+  PlatformViewModel,
+} from '../../../contracts';
+
+/** UI modes (placeholder set; transitions owned by the U02 focus machine). */
+export const LAUNCHER_MODES = ['main', 'launching', 'power', 'off'] as const;
+export type LauncherMode = (typeof LAUNCHER_MODES)[number];
+
+/** Placeholder focus shape: focused lane and game index within it. */
+export interface FocusState {
+  lane: number;
+  gameIndex: number;
+}
+
+/** A user-visible toast / error message. */
+export interface Toast {
+  id: string;
+  kind: 'info' | 'error';
+  message: string;
+}
+
+let nextToastId = 0;
+
+@Injectable({ providedIn: 'root' })
+export class LauncherStore {
+  private readonly _platforms = signal<PlatformViewModel[]>([]);
+  private readonly _runningGameId = signal<string | null>(null);
+  private readonly _loading = signal(true);
+  private readonly _mode = signal<LauncherMode>('main');
+  private readonly _focus = signal<FocusState>({ lane: 0, gameIndex: 0 });
+  private readonly _controllers = signal<ControllerDeviceViewModel[]>([]);
+  private readonly _lastControllerInput = signal<ControllerInputPayload | null>(null);
+  private readonly _toasts = signal<Toast[]>([]);
+
+  // --- read-only signals ---------------------------------------------------
+
+  /** Platform lanes with their games, in display order. */
+  readonly platforms = this._platforms.asReadonly();
+  /** Id of the running game, or null. */
+  readonly runningGameId = this._runningGameId.asReadonly();
+  /** True until the first `list_games` result lands. */
+  readonly loading = this._loading.asReadonly();
+  readonly mode = this._mode.asReadonly();
+  readonly focus = this._focus.asReadonly();
+  /** Connected controllers, ordered by device index. */
+  readonly controllers = this._controllers.asReadonly();
+  /** Most recent controller input (consumed by the U02 focus machine). */
+  readonly lastControllerInput = this._lastControllerInput.asReadonly();
+  readonly toasts = this._toasts.asReadonly();
+
+  /** Flat list of all games, in lane order. */
+  readonly games = computed(() => this._platforms().flatMap((lane) => lane.games));
+
+  /** Lookup by game id (built once per catalog change). */
+  readonly gameById = computed(() => {
+    const map = new Map<string, GameViewModel>();
+    for (const lane of this._platforms()) {
+      for (const game of lane.games) map.set(game.id, game);
+    }
+    return map;
+  });
+
+  // --- narrow update methods ------------------------------------------------
+
+  /** Replace the catalog with a `list_games` result. */
+  setCatalog(result: ListGamesResult): void {
+    this._platforms.set(result.platforms);
+    this._runningGameId.set(result.runningGameId);
+    this._loading.set(false);
+  }
+
+  setLoading(loading: boolean): void {
+    this._loading.set(loading);
+  }
+
+  setRunningGameId(gameId: string | null): void {
+    this._runningGameId.set(gameId);
+  }
+
+  setMode(mode: LauncherMode): void {
+    this._mode.set(mode);
+  }
+
+  setFocus(focus: Partial<FocusState>): void {
+    this._focus.update((current) => ({ ...current, ...focus }));
+  }
+
+  addController(device: ControllerDeviceViewModel): void {
+    this._controllers.update((devices) =>
+      [...devices.filter((d) => d.index !== device.index), device].sort(
+        (a, b) => a.index - b.index,
+      ),
+    );
+  }
+
+  removeController(index: number): void {
+    this._controllers.update((devices) => devices.filter((d) => d.index !== index));
+  }
+
+  setControllerInput(input: ControllerInputPayload): void {
+    this._lastControllerInput.set(input);
+  }
+
+  /** Append a toast and return its id. */
+  pushToast(kind: Toast['kind'], message: string): string {
+    const toast: Toast = { id: `toast-${nextToastId++}`, kind, message };
+    this._toasts.update((toasts) => [...toasts, toast]);
+    return toast.id;
+  }
+
+  dismissToast(id: string): void {
+    this._toasts.update((toasts) => toasts.filter((toast) => toast.id !== id));
+  }
+}
