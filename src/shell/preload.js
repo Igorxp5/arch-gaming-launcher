@@ -7,7 +7,11 @@
  *
  * It exposes a frozen, minimal surface on the main world:
  *
- *   window.__GL_BRIDGE = { wsUrl: string | null, quit(): void }
+ *   window.__GL_BRIDGE = {
+ *     wsUrl: string | null,
+ *     quit(): void,
+ *     raise(): void,
+ *   }
  *
  *  - `wsUrl` — the WebSocket URL of the launcher server. Primary source is the
  *    `GAMELAUNCHER_WS_PORT` env var the shell sets right before creating the
@@ -17,11 +21,17 @@
  *  - `quit()` — an intent, not a capability: it tells the MAIN process to
  *    terminate the shell (and with it the server child). The renderer keeps no
  *    process or file access of its own.
+ *  - `raise()` — an intent to bring the launcher window back above a running
+ *    fullscreen game (U11b). The main process decides what "raise" means; the
+ *    renderer gets no window control.
  */
 const { contextBridge, ipcRenderer } = require('electron');
 
 /** IPC channel the main process listens on for a quit request. */
 const QUIT_CHANNEL = 'shell:quit';
+
+/** IPC channel the main process listens on for a raise request. */
+const RAISE_CHANNEL = 'shell:raise';
 
 /**
  * Derive the WS URL from a location search string (`?ws=host:port`,
@@ -55,4 +65,5 @@ function wsUrl() {
 contextBridge.exposeInMainWorld('__GL_BRIDGE', Object.freeze({
   wsUrl: wsUrl(),
   quit: () => ipcRenderer.send(QUIT_CHANNEL),
+  raise: () => ipcRenderer.send(RAISE_CHANNEL),
 }));

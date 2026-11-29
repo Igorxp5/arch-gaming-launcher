@@ -79,7 +79,7 @@ U07 ──> U08 ─────────────────────�
 | C1 | Contracts | Menu action, `game_menu_requested` event and `close_game` action | F02 | done |
 | S8 | Server | `close_game` action and menu-request detection | C1 | done |
 | U11 | UI | Close-game dialog driven by `game_menu_requested` | C1 | done |
-| U11b | Shell | Raise the launcher window through the preload bridge | U09 | todo |
+| U11b | Shell | Raise the launcher window through the preload bridge | U09 | done |
 
 ## Parallel waves
 
