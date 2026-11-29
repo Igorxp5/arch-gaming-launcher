@@ -61,6 +61,24 @@ describe('BridgeService', () => {
     expect(store.runningGameId()).toBe('steam/hades');
   });
 
+  it('game_started leaves launching but never overrides power/off modes (regression)', () => {
+    // U07 regression: an unconditional setMode('main') here silently
+    // dismissed the power dialog / woke the off screen when a slow game
+    // finally started while the user was in another mode.
+    store.setMode('power');
+    ws.eventsSubject.next(buildEventEnvelope('game_started', { gameId: 'steam/hades' }));
+    expect(store.mode()).toBe('power'); // the dialog survives the broadcast
+    expect(store.runningGameId()).toBe('steam/hades');
+
+    store.setMode('off');
+    ws.eventsSubject.next(buildEventEnvelope('game_started', { gameId: 'steam/hades' }));
+    expect(store.mode()).toBe('off'); // the off screen is not woken by events
+
+    store.setMode('launching');
+    ws.eventsSubject.next(buildEventEnvelope('game_started', { gameId: 'steam/hades' }));
+    expect(store.mode()).toBe('main'); // the launch overlay still closes
+  });
+
   it('game_closed clears the running game', () => {
     store.setRunningGameId('steam/hades');
     ws.eventsSubject.next(
