@@ -71,7 +71,7 @@ export type FocusEvent =
   | { type: 'back' }
   | { type: 'power' }
   /**
-   * The Start/Menu button (semantic action `menu`). A no-op in every mode:
+   * The MENU button (semantic action `menu`). A no-op in every mode:
    * the server decides what a press means and the close-game dialog is driven
    * by `game_menu_requested`, never by the raw action.
    */

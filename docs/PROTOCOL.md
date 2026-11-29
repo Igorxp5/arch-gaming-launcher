@@ -188,7 +188,7 @@ reply, broadcast so every client can react.
 
 ### `game_menu_requested`
 
-The Start/Menu button (semantic action `menu`) was pressed while a game was
+The MENU button (semantic action `menu`) was pressed while a game was
 running. The server asks every client whether to close the game; the UI raises
 the launcher window and shows a Cancel / Close Game dialog. Presses with no
 running game produce no event.

@@ -13,7 +13,7 @@ import { z } from 'zod';
 /**
  * Semantic controller actions the UI understands.
  *
- * `menu` is the Start/Menu button (js button 9). It is a semantic action
+ * `menu` is the MENU button (js button 8). It is a semantic action
  * only: the server decides what a press means (while a game runs it emits
  * `game_menu_requested`), and the UI never navigates on it directly.
  */

@@ -49,7 +49,7 @@ export const gameOpenFailedPayloadSchema = z.strictObject({
 });
 export type GameOpenFailedPayload = z.infer<typeof gameOpenFailedPayloadSchema>;
 
-/** Emitted when the Start/Menu button is pressed while a game runs. */
+/** Emitted when the MENU button is pressed while a game runs. */
 export const gameMenuRequestedPayloadSchema = z.strictObject({
   gameId: z.string().min(1),
 });

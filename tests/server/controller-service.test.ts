@@ -239,7 +239,8 @@ describe('ControllerService phases', () => {
     const expected: Array<[number, string]> = [
       [0, 'ok'],
       [1, 'back'],
-      [8, 'power'],
+      [3, 'power'],
+      [8, 'menu'],
       [12, 'up'],
       [13, 'down'],
       [14, 'left'],
@@ -387,8 +388,9 @@ describe('ControllerService input validation', () => {
   it('exposes the documented button map and helper', () => {
     expect(mapButtonCodeToAction(0)).toBe('ok');
     expect(mapButtonCodeToAction(1)).toBe('back');
-    expect(mapButtonCodeToAction(8)).toBe('power');
-    expect(mapButtonCodeToAction(9)).toBe('menu');
+    expect(mapButtonCodeToAction(3)).toBe('power'); // Y
+    expect(mapButtonCodeToAction(8)).toBe('menu'); // MENU (vpad)
+    expect(mapButtonCodeToAction(9)).toBeNull(); // right-stick click: unmapped
     expect(mapButtonCodeToAction(12)).toBe('up');
     expect(mapButtonCodeToAction(13)).toBe('down');
     expect(mapButtonCodeToAction(14)).toBe('left');
@@ -406,13 +408,13 @@ describe('ControllerService input validation', () => {
     expect(Object.keys(BUTTON_ACTION_MAP)).toHaveLength(16);
   });
 
-  it('maps the Start/Menu button (js 9) through the normal phase pipeline', async () => {
+  it('maps the Menu button (js 8) through the normal phase pipeline', async () => {
     const { service, source, clock, events } = setup();
     await service.start();
     source.connect(identity(), 0);
     events.length = 0;
 
-    source.button(0, 9, 1);
+    source.button(0, 8, 1);
     expect(events).toEqual([{ event: 'controller_input', payload: { index: 0, action: 'menu', phase: 'press' } }]);
 
     // Held Menu auto-repeats like every other mapped button, then releases.
@@ -421,7 +423,7 @@ describe('ControllerService input validation', () => {
     expect(events).toEqual([{ event: 'controller_input', payload: { index: 0, action: 'menu', phase: 'repeat' } }]);
 
     events.length = 0;
-    source.button(0, 9, 0);
+    source.button(0, 8, 0);
     expect(events).toEqual([{ event: 'controller_input', payload: { index: 0, action: 'menu', phase: 'release' } }]);
   });
 });

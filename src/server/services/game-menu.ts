@@ -2,7 +2,7 @@
  * Game-menu watcher — turns a Menu press into `game_menu_requested` (S8).
  *
  * The controller service reports every mapped button as `controller_input`;
- * the semantic action `menu` (js button 9, Start/Menu) is the in-game quit
+ * the semantic action `menu` (js button 8, MENU) is the in-game quit
  * request. This watcher is the only place that decides what a Menu press
  * MEANS on the server:
  *

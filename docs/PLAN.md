@@ -24,7 +24,7 @@ Last updated: 2026-11-29
 - Configuration: `config/games.yaml` and `config/launcher.yaml` are local-only and gitignored; `config/games.yaml.example` and `config/launcher.yaml.example` are committed.
 - Runtime config precedence: environment variables override `config/launcher.yaml`, which overrides built-in defaults. A missing `launcher.yaml` uses defaults; a malformed one is a clear startup error.
 - Controller allowlisting: `launcher.yaml` may define device match rules. Empty/omitted `allow` accepts every joystick (fail-open); when rules exist, non-matching devices are fully ignored — no events, no UI trace.
-- In-game quit: js button 9 (Start/Menu) maps to the new semantic action `menu`. While a game runs, a `menu` press makes the server emit `game_menu_requested`; the UI raises the launcher window (shell bridge) and shows a Cancel / Close Game dialog. Confirming sends `close_game { confirm: true }`; the game is killed and `game_closed` follows. With no game running, `menu` does nothing. While the dialog is open the gamepad drives ONLY the dialog; with a game running and no dialog, gamepad input is dropped (B01) so the hidden UI can never be driven — and never reach the power dialog — behind the game. The launcher window stays pinned always-on-top while the dialog is open and is unpinned again (`shell:lower`) when it closes (B02).
+- In-game quit: js button 8 (MENU on the production vpad; verified by capture — and `power` is js 3, the Y face button) maps to the new semantic action `menu`. While a game runs, a `menu` press makes the server emit `game_menu_requested`; the UI raises the launcher window (shell bridge) and shows a Cancel / Close Game dialog. Confirming sends `close_game { confirm: true }`; the game is killed and `game_closed` follows. With no game running, `menu` does nothing. While the dialog is open the gamepad drives ONLY the dialog; with a game running and no dialog, gamepad input is dropped (B01) so the hidden UI can never be driven — and never reach the power dialog — behind the game. The launcher window stays pinned always-on-top while the dialog is open and is unpinned again (`shell:lower`) when it closes (B02).
 - Commits: Conventional Commits.
 
 ## Parallel tracks
@@ -35,7 +35,7 @@ Last updated: 2026-11-29
 - **Shell/integration**: U09
 - **Final gate**: U10
 - **Feature: quit in game**: C1 → S8 ∥ U11, U11b (shell, independent of C1)
-- **Bugfixes (field report: mid-game power-off)**: B01, B02
+- **Bugfixes (field reports from the gamebox)**: B01, B02, B03
 
 ## Dependency graph
 
@@ -83,6 +83,7 @@ U07 ──> U08 ─────────────────────�
 | U11b | Shell | Raise the launcher window through the preload bridge | U09 | done |
 | B01 | Bugfix | Gamepad input must not drive the hidden UI while a game runs | S8, U11 | done |
 | B02 | Bugfix | Close-game dialog stays invisible below the game (raise pin drops) | U11b | done |
+| B03 | Bugfix | Button map wrong for the production vpad (MENU fired power) | S05 | done |
 
 ## Parallel waves
 
@@ -532,15 +533,15 @@ A wave is only a suggestion: a task may start as soon as its own dependencies ar
 ## Feature: quit in game
 
 Today a launched game can only be stopped by killing the process externally. This
-feature adds an in-game quit path: the Start/Menu button brings the launcher
+feature adds an in-game quit path: the MENU button brings the launcher
 back and asks whether to close the game.
 
 ### C1 — Menu action, `game_menu_requested` event and `close_game` action
 
 **Deliverables**
 
-- `src/contracts/view-models.ts`: `CONTROLLER_ACTIONS` gains `menu` (js button 9,
-  Start/Menu). It is a semantic action only — the server decides what a press
+- `src/contracts/view-models.ts`: `CONTROLLER_ACTIONS` gains `menu` (MENU,
+  js button 8 as corrected by B03). It is a semantic action only — the server decides what a press
   means; the UI never navigates on it.
 - `src/contracts/events.ts`: `EVENT_NAMES` gains `game_menu_requested` with the
   strict payload `{ gameId: string }`; add it to `eventPayloadSchemas` and the
@@ -771,3 +772,33 @@ above a fullscreen client on gamescope/XWayland.
 
 **Commit**: shipped together with B01 as
 `fix(ui,shell): stop mid-game power-offs and keep the close dialog visible`
+
+### B03 — Button map wrong for the production vpad (MENU fired power)
+
+**Field report**: pressing MENU in-game never opened the close dialog; instead
+the power dialog opened. A raw js capture on the gamebox (`/dev/input/js0`,
+`vpad Slot 1`, Xbox-360-class device `045e:028e`) showed the pad's MENU button
+reports **js button 8** — which the map routed to `power` — and the d-pad is
+analog axes 6/7 (no js buttons 12-15). The old assumption (js 8 = Select,
+js 9 = Start) never holds on this pad; js 9 is unmapped territory (right-stick
+click on xpad-class layouts) and must not fire `menu`.
+
+**Deliverables**
+
+- `src/server/services/controller-service.ts` — `BUTTON_ACTION_MAP`:
+  `3: 'power'` (Y face button: from main mode it opens the power dialog
+  directly, and while a game runs the B01 gate drops it), `8: 'menu'`
+  (the pad's MENU button; in-game it is decided server-side into
+  `game_menu_requested`). `8: 'power'` and `9: 'menu'` are gone.
+- Comments/PROTOCOL.md updated: the Menu action is js button 8, not 9.
+
+**Verification**
+
+- Raw capture on the gamebox: MENU = `type=1 code=8`, A = 0, B = 1, d-pad up =
+  axis 7 −32767 (js11 dpad path, already mapped).
+- Unit tests updated for the new map (including `mapButtonCodeToAction(9) === null`).
+- Real-hardware check: MENU in-game opens the close dialog above the game;
+  Y on the launcher opens the power dialog.
+- `npm test`, `npm run typecheck` and `npm run build` pass.
+
+**Commit**: `fix(server): map the vpad MENU (js 8) to menu and Y (js 3) to power`

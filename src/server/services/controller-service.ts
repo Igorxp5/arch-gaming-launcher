@@ -110,12 +110,17 @@ export const SYSTEM_CLOCK: ControllerServiceClock = {
  * `axisButtonTransitions` in `src/server/adapters/linux/controller-source.ts`),
  * so analog navigation needs no special handling here either.
  *
+ * Codes verified against the production pad (vpad Slot 1, an Xbox-360-class
+ * device): its MENU button reports js 8 and its d-pad is analog axes 6/7
+ * (no js buttons 12-15). Y is `power`: it opens the power dialog directly
+ * from main mode, and while a game runs the UI gate (B01) drops it.
+ *
  * | js button | meaning                          | action  |
  * | --------- | -------------------------------- | ------- |
  * | 0         | A (bottom face)                  | `ok`    |
  * | 1         | B (right face)                   | `back`  |
- * | 8         | Select / Back / Mode / Guide     | `power` |
- * | 9         | Start / Menu                     | `menu`  |
+ * | 3         | Y (top face)                     | `power` |
+ * | 8         | MENU                             | `menu`  |
  * | 12        | d-pad up                         | `up`    |
  * | 13        | d-pad down                       | `down`  |
  * | 14        | d-pad left                       | `left`  |
@@ -139,8 +144,8 @@ export const SYSTEM_CLOCK: ControllerServiceClock = {
 export const BUTTON_ACTION_MAP: Readonly<Record<number, ControllerAction>> = Object.freeze({
   0: 'ok',
   1: 'back',
-  8: 'power',
-  9: 'menu',
+  3: 'power',
+  8: 'menu',
   12: 'up',
   13: 'down',
   14: 'left',

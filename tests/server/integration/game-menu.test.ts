@@ -1,5 +1,5 @@
 /**
- * S8 — the in-game quit path over a real WebSocket: the Menu button (js 9)
+ * S8 — the in-game quit path over a real WebSocket: the Menu button (js 8)
  * becomes `game_menu_requested` while a game runs, and `close_game` terminates
  * it. Everything runs through `bootstrap()` with fake adapters only.
  */
@@ -33,15 +33,15 @@ describe('game_menu_requested', () => {
   it('broadcasts exactly one event per Menu press while a game runs', async () => {
     const { harness, client } = await withRunningGame();
 
-    harness.source.button(0, 9, 1);
+    harness.source.button(0, 8, 1);
     await waitUntil(() => menuEvents(client).length === 1, 2000, 'game_menu_requested');
     expect(menuEvents(client)).toEqual([{ event: 'game_menu_requested', payload: { gameId: 'steam/hades' } }]);
 
     // Held Menu: hardware auto-repeat and the service's throttled `repeat`
     // phases must not open a second dialog.
-    harness.source.button(0, 9, 1);
+    harness.source.button(0, 8, 1);
     await sleep(450); // > repeatIntervalMs (350ms)
-    harness.source.button(0, 9, 0);
+    harness.source.button(0, 8, 0);
     await sleep(60);
     expect(menuEvents(client)).toHaveLength(1);
 
@@ -56,15 +56,15 @@ describe('game_menu_requested', () => {
     harness.source.connect('vpad Slot 1', 0);
     await waitUntil(() => client.events().some((e) => e.event === 'controller_connected'), 2000, 'controller_connected');
 
-    harness.source.button(0, 9, 1);
-    harness.source.button(0, 9, 0);
+    harness.source.button(0, 8, 1);
+    harness.source.button(0, 8, 0);
     await sleep(80);
     expect(menuEvents(client)).toEqual([]);
 
     await client.call('open_game', { gameId: 'gog/witcher-3' });
     await waitUntil(() => client.events().some((e) => e.event === 'game_started'), 2000, 'game_started');
 
-    harness.source.button(0, 9, 1);
+    harness.source.button(0, 8, 1);
     await waitUntil(() => menuEvents(client).length === 1, 2000, 'game_menu_requested');
     expect(menuEvents(client)[0]).toEqual({
       event: 'game_menu_requested',
@@ -78,7 +78,7 @@ describe('game_menu_requested', () => {
     harness.runner.exitLatest({ exitCode: 0, signal: null });
     await waitUntil(() => client.events().some((e) => e.event === 'game_closed'), 2000, 'game_closed');
 
-    harness.source.button(0, 9, 1);
+    harness.source.button(0, 8, 1);
     await sleep(80);
     expect(menuEvents(client)).toEqual([]);
   });
