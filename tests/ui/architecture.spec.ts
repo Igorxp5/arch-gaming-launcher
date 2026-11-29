@@ -13,6 +13,7 @@ const UI_ROOT = join(process.cwd(), 'src', 'ui') + '/';
 const TRANSPORT_ALLOWED = [
   'app/core/ws-client.service.ts',
   'app/core/bridge.service.ts',
+  'app/core/effects.service.ts',
   'app/app.component.ts',
 ];
 

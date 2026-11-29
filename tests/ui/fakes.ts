@@ -2,6 +2,7 @@
  * Shared fakes for the UI tests: an in-memory WebSocket double and fixtures.
  * No real sockets are ever opened in the UI suite.
  */
+import { signal } from '@angular/core';
 import { Subject } from 'rxjs';
 import {
   buildActionEnvelope,
@@ -143,9 +144,16 @@ export class FakeWsClient {
   readonly requestCalls: Array<{ action: ActionName; payload: unknown }> = [];
   connectCalls = 0;
   requestHandler: (action: ActionName) => Promise<unknown> = () => new Promise(() => {});
+  /** Connection signal, mirroring `WsClientService.connected()`. */
+  readonly connected = signal(false);
 
   connect(): void {
     this.connectCalls += 1;
+  }
+
+  /** Simulate a connection state change (for reconnect-refresh tests). */
+  setConnected(connected: boolean): void {
+    this.connected.set(connected);
   }
 
   request<A extends ActionName>(action: A, payload: ActionPayloadMap[A]): Promise<unknown> {
