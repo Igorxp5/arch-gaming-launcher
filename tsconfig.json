@@ -15,8 +15,10 @@
     "target": "es2022",
     "module": "es2022",
     "lib": ["es2023", "dom"],
-    "types": ["node"]
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": false
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts"],
+  "include": ["src/**/*.ts", "src/shell/**/*.js", "tests/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }

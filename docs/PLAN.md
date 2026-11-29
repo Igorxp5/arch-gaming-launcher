@@ -71,7 +71,7 @@ U07 ──> U08 ─────────────────────�
 | U06 | UI | UI-to-server wiring (actions and events) | U02, U05 | done |
 | U07 | UI | UI interaction test suite in jsdom | U03–U06 | done |
 | U08 | UI | Visual parity review against `UI_REFERENCE.html` | U07 | todo |
-| U09 | Shell | Electron shell: `app://`, server supervisor and window | F01, S06, U06 | todo |
+| U09 | Shell | Electron shell: `app://`, server supervisor and window | F01, S06, U06 | done |
 | U10 | Final | End-to-end smoke, full suite and production build | U08, U09, S07 | todo |
 
 ## Parallel waves

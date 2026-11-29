@@ -11,6 +11,7 @@ const UI_ROOT = join(process.cwd(), 'src', 'ui') + '/';
 
 /** Files allowed to touch the transport (composition layer only). */
 const TRANSPORT_ALLOWED = [
+  'main.ts', // bootstrap composition root: provides SOCKET_URL from the shell's `?ws=` param (U09)
   'app/core/ws-client.service.ts',
   'app/core/bridge.service.ts',
   'app/core/effects.service.ts',
