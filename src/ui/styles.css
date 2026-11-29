@@ -1,0 +1,17 @@
+/* Global styles. U01 splits these into tokens/base/layout. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: #101216;
+  color: #e8e6e1;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+}

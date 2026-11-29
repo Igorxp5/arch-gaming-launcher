@@ -1,0 +1,27 @@
+# arch-gaming-launcher runtime configuration (local copy: config/launcher.yaml)
+#
+# Copy this file to config/launcher.yaml and adjust. Both config/launcher.yaml
+# and config/games.yaml are local-only and gitignored.
+#
+# Precedence: environment variables override this file, which overrides
+# built-in defaults. A missing launcher.yaml means defaults; a malformed one
+# is a startup error. F02 defines the authoritative schema in src/contracts
+# and will refine the keys below (version, server.port, server.dryRun,
+# logging.level, controller.deny / controller.allow device match rules).
+
+# server:
+#   port: 0            # 0 / omitted => bind an ephemeral port (env: GAMELAUNCHER_PORT)
+#   dryRun: false      # true never spawns real games or poweroff (env: GAMELAUNCHER_DRY_RUN)
+
+# logging:
+#   level: info        # debug | info | warn | error
+
+# controller:
+#   # Device match rules: `name` (case-insensitive glob on the kernel input
+#   # device name), `vendor` + `product` (hex VID/PID, only valid together),
+#   # `path` (sysfs DEVPATH glob). Fields inside one rule are AND-ed;
+#   # multiple rules are OR-ed. Empty/omitted `allow` accepts every joystick.
+#   # A `deny` match always wins over `allow`.
+#   deny: []
+#   allow:
+#     - name: "vpad*"

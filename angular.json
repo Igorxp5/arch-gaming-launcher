@@ -1,0 +1,59 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "projects": {
+    "ui": {
+      "projectType": "application",
+      "root": ".",
+      "sourceRoot": ".",
+      "prefix": "app",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/ui/main.ts",
+            "tsConfig": "tsconfig.json",
+            "index": "src/ui/index.html",
+            "baseHref": "./",
+            "polyfills": ["zone.js"],
+            "styles": ["src/ui/styles.css"],
+            "outputPath": "dist/ui",
+            "budgets": [
+              {
+                "type": "initial",
+                "maximumWarning": "500kB",
+                "maximumError": "1MB"
+              }
+            ]
+          },
+          "configurations": {
+            "production": {
+              "optimization": true,
+              "outputHashing": "all"
+            },
+            "development": {
+              "optimization": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {
+            "buildTarget": "ui:build:development"
+          }
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "runner": "vitest",
+            "tsConfig": "tsconfig.json",
+            "buildTarget": "ui:build:development",
+            "include": ["tests/ui/**/*.spec.ts"]
+          }
+        }
+      }
+    }
+  }
+}

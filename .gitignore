@@ -4,6 +4,7 @@ node_modules/
 # Build output
 dist/
 out/
+.angular/
 *.tsbuildinfo
 
 # Test output
@@ -12,6 +13,9 @@ coverage/
 
 # Local game configuration (commit config/games.yaml.example instead)
 config/games.yaml
+
+# Local runtime configuration (commit config/launcher.yaml.example instead)
+config/launcher.yaml
 
 # Environment files
 .env

@@ -54,7 +54,7 @@ U07 ──> U08 ─────────────────────�
 
 | ID | Track | Task | Deps | Status |
 |---|---|---|---|---|
-| F01 | Foundation | Repo scaffold and tooling | — | todo |
+| F01 | Foundation | Repo scaffold and tooling | — | done |
 | F02 | Foundation | Contracts and protocol docs | F01 | todo |
 | S01 | Server | Internal bus, WebSocket server and action router | F02 | todo |
 | S02 | Server | Games repository, YAML config and `list_games` view model | F02 | todo |
