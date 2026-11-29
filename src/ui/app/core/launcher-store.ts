@@ -2,10 +2,10 @@
  * `LauncherStore` — the single signals-based state container of the UI.
  *
  * Holds ONLY state (no business rules, no transport): the game catalog,
- * running-game id, UI mode, focus placeholder, controller state and
- * toasts/errors. Core services write through the narrow update methods
- * below; components read the read-only signals. The real focus machine
- * arrives in U02 — `FocusState` here is only a placeholder shape.
+ * running-game id, UI mode, focus state, controller state and toasts/errors.
+ * Core services write through the narrow update methods below; components
+ * read the read-only signals. The focus machine (`focus-machine.ts`) owns
+ * the transitions; `NavigationService` mirrors its state into `focus`/`mode`.
  */
 import { Injectable, computed, signal } from '@angular/core';
 import type {
@@ -20,10 +20,17 @@ import type {
 export const LAUNCHER_MODES = ['main', 'launching', 'power', 'off'] as const;
 export type LauncherMode = (typeof LAUNCHER_MODES)[number];
 
-/** Placeholder focus shape: focused lane and game index within it. */
+/** Which button the power dialog focuses (U02 focus machine). */
+export type DialogFocus = 'cancel' | 'confirm';
+
+/** Focus state: focused lane/card, header power button and dialog button. */
 export interface FocusState {
   lane: number;
   gameIndex: number;
+  /** Header power button focused (main mode, reached via up from lane 0). */
+  powerFocus: boolean;
+  /** Focused button of the power dialog (power mode). */
+  dialogFocus: DialogFocus;
 }
 
 /** A user-visible toast / error message. */
@@ -41,7 +48,12 @@ export class LauncherStore {
   private readonly _runningGameId = signal<string | null>(null);
   private readonly _loading = signal(true);
   private readonly _mode = signal<LauncherMode>('main');
-  private readonly _focus = signal<FocusState>({ lane: 0, gameIndex: 0 });
+  private readonly _focus = signal<FocusState>({
+    lane: 0,
+    gameIndex: 0,
+    powerFocus: false,
+    dialogFocus: 'cancel',
+  });
   private readonly _controllers = signal<ControllerDeviceViewModel[]>([]);
   private readonly _lastControllerInput = signal<ControllerInputPayload | null>(null);
   private readonly _toasts = signal<Toast[]>([]);

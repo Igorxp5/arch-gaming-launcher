@@ -64,7 +64,7 @@ U07 ──> U08 ─────────────────────�
 | S06 | Server | Server composition, standalone entry and ready handshake | S01–S05 | todo |
 | S07 | Server | Server integration and hardening suite | S06 | todo |
 | U01 | UI | Angular app skeleton and core services | F02 | done |
-| U02 | UI | Focus machine and keyboard navigation | U01 | todo |
+| U02 | UI | Focus machine and keyboard navigation | U01 | done |
 | U03 | UI | Header, footer and background components | U01 | todo |
 | U04 | UI | Game lanes, cards and details panel | U02, U03 | todo |
 | U05 | UI | Launch, power, screen-off and toast overlays | U02, U04 | todo |
