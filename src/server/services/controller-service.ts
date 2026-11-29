@@ -123,6 +123,10 @@ export const SYSTEM_CLOCK: ControllerServiceClock = {
  * | 17        | left stick X+ (deflected right)  | `right` |
  * | 18        | left stick Y− (deflected up)     | `up`    |
  * | 19        | left stick Y+ (deflected down)   | `down`  |
+ * | 20        | dpad axis X− (js11, deflected left)  | `left`  |
+ * | 21        | dpad axis X+ (js11, deflected right) | `right` |
+ * | 22        | dpad axis Y− (js11, deflected up)    | `up`    |
+ * | 23        | dpad axis Y+ (js11, deflected down)  | `down`  |
  * | other     | unknown / unmapped               | —       |
  *
  * All other face/shoulder/trigger/stick-press buttons and the right stick
@@ -141,6 +145,10 @@ export const BUTTON_ACTION_MAP: Readonly<Record<number, ControllerAction>> = Obj
   17: 'right',
   18: 'up',
   19: 'down',
+  20: 'left',
+  21: 'right',
+  22: 'up',
+  23: 'down',
 });
 
 /** Resolve a raw button code to a semantic action, `null` when unmapped. */

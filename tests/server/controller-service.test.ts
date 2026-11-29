@@ -393,12 +393,16 @@ describe('ControllerService input validation', () => {
     expect(mapButtonCodeToAction(14)).toBe('left');
     expect(mapButtonCodeToAction(15)).toBe('right');
     expect(mapButtonCodeToAction(19)).toBe('down');
+    expect(mapButtonCodeToAction(20)).toBe('left'); // js11 dpad axis X−
+    expect(mapButtonCodeToAction(21)).toBe('right'); // js11 dpad axis X+
+    expect(mapButtonCodeToAction(22)).toBe('up'); // js11 dpad axis Y−
+    expect(mapButtonCodeToAction(23)).toBe('down'); // js11 dpad axis Y+
     expect(mapButtonCodeToAction(42)).toBeNull();
     // Every semantic action appears, and no unmapped actions leak in.
     expect([...new Set(Object.values(BUTTON_ACTION_MAP))].sort()).toEqual(
       ['back', 'down', 'left', 'ok', 'power', 'right', 'up'].sort(),
     );
-    expect(Object.keys(BUTTON_ACTION_MAP)).toHaveLength(11);
+    expect(Object.keys(BUTTON_ACTION_MAP)).toHaveLength(15);
   });
 });
 

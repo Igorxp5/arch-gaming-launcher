@@ -7,12 +7,23 @@
  * file and is unit-tested without touching real devices:
  *
  * - `decodeJsEvent`        — js_event struct decoder (8-byte LE records)
+ * - `detectJsLayout` /
+ *   `normalizeJs11Axis`    — js11 ABI (kernel 6.15+) layout detection/rescale
  * - `axisButtonFor` /
- *   `axisTransitions`      — analog stick → synthesized dpad-equivalent buttons
+ *   `axisTransitions`      — analog stick/dpad axes → synthesized buttons
  * - `normalizeDeviceName`  — kernel device name cleanup
  * - `parseHexU16OrNull`    — sysfs `idvendor`/`idproduct` parser
  * - `jsPathToIndex`        — `/dev/input/js3` → `3`
  * - `sysfsDevpathFromRealpath` — sysfs DEVPATH from a realpath
+ *
+ * Record ABI: both the legacy layout (`u32 time; u16 type; u8 number; s8
+ * value`) and the js11 layout (`u32 time; s16 value; u8 type; u8 number`,
+ * kernel 6.15+, e.g. Fedora 44) are supported. Each device's layout is
+ * detected from the INIT state dump the kernel replays on open
+ * (`detectJsLayout`); decoding with the wrong layout silently turns every
+ * button press into button 1, drops every release and loses all axes.
+ * Under js11 the vpad-style pads expose their d-pad as full-range axes 6/7;
+ * those synthesize direction buttons 20-23 (see `axisButtonFor`).
  *
  * Device identity (name, VID/PID, DEVPATH) is captured BEFORE the service
  * runs the allow/deny filter. It comes from the INPUT CORE, never from udev
@@ -48,13 +59,22 @@ import { NOOP_LOGGER, type Logger } from '../../transport/logger';
 // Pure helpers (unit-tested; no OS access)
 // ---------------------------------------------------------------------------
 
-/** Size of one `struct js_event { __u32 time; __u16 type; __u8 number; __u8 value; }`. */
+/** Size of one js_event record — identical in both ABIs (8 bytes). */
 export const JS_EVENT_SIZE = 8;
 
 /** js event types (`<linux/input.h>`). The INIT flag is OR-ed onto them. */
 export const JS_EVENT_BUTTON = 0x01;
 export const JS_EVENT_AXIS = 0x02;
 export const JS_EVENT_INIT = 0x80;
+
+/**
+ * js_event record layouts. The legacy ABI (joydev ABI ≤ 10) is
+ * `{ __u32 time; __u16 type; __u8 number; __s8 value }`. The js11 ABI
+ * (kernel 6.15+, e.g. Fedora 44) reorders and widens it to
+ * `{ __u32 time; __s16 value; __u8 type; __u8 number }` — same 8 bytes, and
+ * the axis values carry the full s16 resolution instead of a signed byte.
+ */
+export type JsLayout = 'legacy' | 'js11';
 
 /**
  * When the O_NONBLOCK js fd has no events ready, the read returns EAGAIN;
@@ -84,27 +104,99 @@ export type JsEvent = {
   type: number;
   /** Button number (buttons) or axis number (axes) — the js `number` byte. */
   number: number;
-  /** Raw js value (signed byte): `-127..127` for axes, `0`/`1` for buttons. */
+  /**
+   * Raw js value (signed byte): `-127..127` for axes, `0`/`1` for buttons.
+   * js11 s16 axis values are rescaled to this scale by `decodeJsEvent`.
+   */
   value: number;
 };
 
 /**
- * Decode one little-endian `js_event` record from `buffer` at `offset`.
- * Returns `null` when the buffer does not hold a full record — callers must
- * then drop the remainder, never guess.
+ * Decode one little-endian `js_event` record from `buffer` at `offset`,
+ * according to `layout` (legacy by default). Returns `null` when the buffer
+ * does not hold a full record — callers must then drop the remainder, never
+ * guess. js11 axis values are rescaled to the legacy `-127..127` scale so
+ * downstream deadzone logic stays layout-independent.
  */
-export function decodeJsEvent(buffer: Uint8Array, offset = 0): JsEvent | null {
+export function decodeJsEvent(
+  buffer: Uint8Array,
+  offset = 0,
+  layout: JsLayout = 'legacy',
+): JsEvent | null {
   if (buffer.length - offset < JS_EVENT_SIZE) return null;
   const view =
     buffer instanceof DataView
       ? buffer
       : new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  const time = view.getUint32(offset, true);
+  if (layout === 'js11') {
+    const type = view.getUint8(offset + 6);
+    const value = view.getInt16(offset + 4, true);
+    const isAxis = (type & ~JS_EVENT_INIT) === JS_EVENT_AXIS;
+    return {
+      time,
+      type,
+      number: view.getUint8(offset + 7),
+      value: isAxis ? normalizeJs11Axis(value) : value,
+    };
+  }
   return {
-    time: view.getUint32(offset, true),
+    time,
     type: view.getUint16(offset + 4, true),
     number: view.getUint8(offset + 6),
     value: view.getInt8(offset + 7),
   };
+}
+
+/**
+ * Rescale one js11 s16 axis value to the legacy `-127..127` scale. Small
+ * values (e.g. hat-style -1/0/1) pass through untouched; full-range
+ * deflections divide down, saturating at ±127.
+ */
+export function normalizeJs11Axis(value: number): number {
+  if (value > 127) return Math.min(127, Math.round(value / 256));
+  if (value < -127) return Math.max(-127, Math.round(value / 256));
+  return value;
+}
+
+/** Whether `type` is a valid (INIT-flag-allowed) BUTTON/AXIS event type. */
+function isJsTypeByte(type: number): boolean {
+  const base = type & ~JS_EVENT_INIT;
+  return base === JS_EVENT_BUTTON || base === JS_EVENT_AXIS;
+}
+
+/**
+ * Decide the record layout of a freshly read batch from the device, or return
+ * null when nothing in it is conclusive. The kernel replays the whole device
+ * state as INIT records right after open, so the first batch of a real
+ * device always decides it here. Ambiguity rule: a legacy INIT record has
+ * the INIT flag in its u16 type slot, a js11 INIT record has it in its u8
+ * type byte — both cannot hold at once. Without INIT records (e.g. tests) a
+ * valid legacy type slot wins over a valid js11 type byte.
+ */
+export function detectJsLayout(buffer: Uint8Array, bytesRead: number): JsLayout | null {
+  const view =
+    buffer instanceof DataView
+      ? buffer
+      : new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  let sawLegacyPlain = false;
+  let sawJs11Plain = false;
+  for (let offset = 0; offset + JS_EVENT_SIZE <= bytesRead; offset += JS_EVENT_SIZE) {
+    const legacyType = view.getUint16(offset + 4, true);
+    const js11Type = view.getUint8(offset + 6);
+    if (legacyType & JS_EVENT_INIT) {
+      if (isJsTypeByte(legacyType)) return 'legacy';
+    } else if (js11Type & JS_EVENT_INIT) {
+      if (isJsTypeByte(js11Type)) return 'js11';
+    } else if (isJsTypeByte(legacyType)) {
+      sawLegacyPlain = true;
+    } else if (isJsTypeByte(js11Type)) {
+      sawJs11Plain = true;
+    }
+  }
+  if (sawLegacyPlain) return 'legacy';
+  if (sawJs11Plain) return 'js11';
+  return null;
 }
 
 /** Strip the `JS_EVENT_INIT` flag (init events are processed identically). */
@@ -113,26 +205,41 @@ export function jsEventType(type: number): number {
 }
 
 /**
- * Synthesized button number for a left-stick deflection, so analog sticks
- * work as dpad equivalents (see the service's `BUTTON_ACTION_MAP`). js axis
- * values are signed bytes (`-127..127`); a deflection counts only past the
- * deadzone:
+ * Synthesized button number for a stick or D-pad axis deflection, so analog
+ * inputs work as dpad equivalents (see the service's `BUTTON_ACTION_MAP`).
+ * Axis values are on the legacy `-127..127` scale (js11 values are rescaled
+ * at decode time); a deflection counts only past the deadzone:
  *
- * | axis | deflection   | button |
- * | ---- | ------------ | ------ |
- * | 0    | negative (←) | 16     |
- * | 0    | positive (→) | 17     |
- * | 1    | negative (↑) | 18     |
- * | 1    | positive (↓) | 19     |
+ * | axis            | deflection   | button |
+ * | --------------- | ------------ | ------ |
+ * | 0 (stick X)     | negative (←) | 16     |
+ * | 0 (stick X)     | positive (→) | 17     |
+ * | 1 (stick Y)     | negative (↑) | 18     |
+ * | 1 (stick Y)     | positive (↓) | 19     |
+ * | 6 (dpad X, js11) | negative (←) | 20    |
+ * | 6 (dpad X, js11) | positive (→) | 21    |
+ * | 7 (dpad Y, js11) | negative (↑) | 22    |
+ * | 7 (dpad Y, js11) | positive (↓) | 23    |
  *
+ * Axes 6/7 are ONLY D-pad axes under the js11 layout: the vpad-style pads
+ * declare X, Y, Z, RX, RY, RZ, HAT0X, HAT0Y, which js11 numbers 0..7. Under
+ * the legacy layout those numbers are throttle/rudder and stay unmapped.
  * Any other axis returns `null` (right stick, triggers, hats stay unmapped).
  */
 export const AXIS_DEADZONE = 64;
 
-export function axisButtonFor(axis: number, value: number, deadzone = AXIS_DEADZONE): number | null {
-  if (axis !== 0 && axis !== 1) return null;
-  if (value > deadzone) return 17 + axis * 2; // positive deflection
-  if (value < -deadzone) return 16 + axis * 2; // negative deflection
+export function axisButtonFor(
+  axis: number,
+  value: number,
+  deadzone = AXIS_DEADZONE,
+  layout: JsLayout = 'legacy',
+): number | null {
+  const direction = value > deadzone ? 1 : value < -deadzone ? -1 : 0;
+  if (direction === 0) return null;
+  if (axis === 0 || axis === 1) return 16 + axis * 2 + (direction > 0 ? 1 : 0);
+  if (layout === 'js11' && (axis === 6 || axis === 7)) {
+    return 20 + (axis - 6) * 2 + (direction > 0 ? 1 : 0);
+  }
   return null;
 }
 
@@ -147,8 +254,9 @@ export function axisTransitions(
   value: number,
   activeButton: number | null,
   deadzone = AXIS_DEADZONE,
+  layout: JsLayout = 'legacy',
 ): Array<{ buttonCode: number; value: number }> {
-  const next = axisButtonFor(axis, value, deadzone);
+  const next = axisButtonFor(axis, value, deadzone, layout);
   if (next === activeButton) return [];
   const events: Array<{ buttonCode: number; value: number }> = [];
   if (activeButton !== null) events.push({ buttonCode: activeButton, value: 0 });
@@ -224,6 +332,12 @@ type AttachedDevice = {
   path: string;
   /** Axis number → currently held synthesized button (or none). */
   axisButtons: Map<number, number | null>;
+  /**
+   * Record layout once decided from the INIT dump the kernel replays on
+   * open; null until a conclusive batch arrives (records before that are
+   * skipped rather than decoded with a guess).
+   */
+  layout: JsLayout | null;
   stopped: boolean;
   /** Open handle; closed by `detach` so a pending read unblocks. */
   handle: FileHandle | null;
@@ -329,6 +443,7 @@ export class LinuxControllerSource implements ControllerSource {
       index,
       path: nodePath,
       axisButtons: new Map(),
+      layout: null,
       stopped: false,
       handle,
     };
@@ -365,8 +480,22 @@ export class LinuxControllerSource implements ControllerSource {
           await sleep(IDLE_READ_POLL_MS);
           continue;
         }
+        if (device.layout === null) {
+          const detected = detectJsLayout(buffer, bytesRead);
+          if (detected === null) {
+            // No conclusive record yet: skip rather than decode with a guess.
+            // Real devices always replay their INIT state as the first batch.
+            continue;
+          }
+          device.layout = detected;
+          this.logger.debug('controller: js ABI layout detected', {
+            path: device.path,
+            layout: detected,
+          });
+        }
+        const layout = device.layout;
         for (let offset = 0; offset + JS_EVENT_SIZE <= bytesRead; offset += JS_EVENT_SIZE) {
-          const event = decodeJsEvent(buffer, offset);
+          const event = decodeJsEvent(buffer, offset, layout);
           if (event) this.onEvent(event, device, handlers);
         }
       }
@@ -391,9 +520,10 @@ export class LinuxControllerSource implements ControllerSource {
       return;
     }
     if (kind === JS_EVENT_AXIS) {
+      const layout = device.layout ?? 'legacy';
       const active = device.axisButtons.get(event.number) ?? null;
-      const transitions = axisTransitions(event.number, event.value, active);
-      device.axisButtons.set(event.number, axisButtonFor(event.number, event.value));
+      const transitions = axisTransitions(event.number, event.value, active, undefined, layout);
+      device.axisButtons.set(event.number, axisButtonFor(event.number, event.value, undefined, layout));
       for (const transition of transitions) {
         handlers.buttonEvent(device.index, transition.buttonCode, transition.value);
       }

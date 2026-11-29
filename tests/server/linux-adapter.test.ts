@@ -18,10 +18,13 @@ import {
   axisButtonFor,
   axisTransitions,
   decodeJsEvent,
+  detectJsLayout,
+  inputCoreDirFromClassSymlink,
   inputCoreDirFromJsRealpath,
   jsEventType,
   jsPathToIndex,
   normalizeDeviceName,
+  normalizeJs11Axis,
   parseHexU16OrNull,
   sysfsDevpathFromRealpath,
 } from '../../src/server/adapters/linux/controller-source';
@@ -33,6 +36,19 @@ function encodeJsEvent(time: number, type: number, number: number, value: number
   buffer.writeUInt16LE(type, 4);
   buffer.writeUInt8(number, 6);
   buffer.writeInt8(value, 7);
+  return buffer;
+}
+
+/**
+ * Encode one js11-layout record (kernel 6.15+ joydev ABI v11):
+ * `{ __u32 time; __s16 value; __u8 type; __u8 number; }`.
+ */
+function encodeJs11Event(time: number, type: number, number: number, value: number): Buffer {
+  const buffer = Buffer.alloc(JS_EVENT_SIZE);
+  buffer.writeUInt32LE(time, 0);
+  buffer.writeInt16LE(value, 4);
+  buffer.writeUInt8(type, 6);
+  buffer.writeUInt8(number, 7);
   return buffer;
 }
 
@@ -231,5 +247,121 @@ describe('LinuxControllerSource sysfs identity (regression: real js char node)',
     expect(index).toBe(0);
     // Before the fix this was '' (empty), which made `vpad*` never match.
     expect(identity.name).toBe('vpad Slot 1');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Regression: the js11 joydev ABI (kernel 6.15+, e.g. Fedora 44)
+//
+// js11 reorders the 8-byte record to { u32 time; s16 value; u8 type; u8 number }.
+// Decoding such records with the legacy layout made EVERY button press (value=1
+// in the type slot's place) look like `type=BUTTON, number=1`, i.e. the launcher
+// saw every press as button 1 ("back") and every release as type 0 (dropped);
+// axis events decoded as garbage types and vanished — D-pad and sticks dead.
+// ---------------------------------------------------------------------------
+
+describe('decodeJsEvent (js11 layout)', () => {
+  it('decodes a js11 button press', () => {
+    const event = decodeJsEvent(encodeJs11Event(0x01020304, JS_EVENT_BUTTON, 5, 1), 0, 'js11');
+    expect(event).toEqual({ time: 0x01020304, type: JS_EVENT_BUTTON, number: 5, value: 1 });
+  });
+
+  it('decodes a js11 button release', () => {
+    const event = decodeJsEvent(encodeJs11Event(9, JS_EVENT_BUTTON, 5, 0), 0, 'js11');
+    expect(event).toEqual({ time: 9, type: JS_EVENT_BUTTON, number: 5, value: 0 });
+  });
+
+  it('decodes a js11 axis event and rescales the s16 value to the legacy ±127 scale', () => {
+    const event = decodeJsEvent(encodeJs11Event(7, JS_EVENT_AXIS | JS_EVENT_INIT, 1, -30000), 0, 'js11');
+    expect(event).toEqual({
+      time: 7,
+      type: JS_EVENT_AXIS | JS_EVENT_INIT,
+      number: 1,
+      value: normalizeJs11Axis(-30000),
+    });
+    expect(event!.value).toBeLessThan(-AXIS_DEADZONE);
+  });
+
+  it('keeps hat-axis values (-1/0/1) intact when rescaling', () => {
+    expect(normalizeJs11Axis(1)).toBe(1);
+    expect(normalizeJs11Axis(-1)).toBe(-1);
+    expect(normalizeJs11Axis(0)).toBe(0);
+    expect(normalizeJs11Axis(32767)).toBe(127);
+    expect(normalizeJs11Axis(-32768)).toBe(-127);
+  });
+
+  it('still decodes the legacy layout by default (no layout argument)', () => {
+    const event = decodeJsEvent(encodeJsEvent(1, JS_EVENT_AXIS, 0, 100));
+    expect(event).toEqual({ time: 1, type: JS_EVENT_AXIS, number: 0, value: 100 });
+  });
+});
+
+describe('detectJsLayout', () => {
+  it('detects the legacy layout from an INIT dump', () => {
+    const buffer = Buffer.concat([
+      encodeJsEvent(1, JS_EVENT_BUTTON | JS_EVENT_INIT, 0, 0),
+      encodeJsEvent(1, JS_EVENT_BUTTON | JS_EVENT_INIT, 1, 0),
+      encodeJsEvent(1, JS_EVENT_AXIS | JS_EVENT_INIT, 0, 0),
+    ]);
+    expect(detectJsLayout(buffer, buffer.length)).toBe('legacy');
+  });
+
+  it('detects the js11 layout from an INIT dump', () => {
+    const buffer = Buffer.concat([
+      encodeJs11Event(1, JS_EVENT_BUTTON | JS_EVENT_INIT, 0, 0),
+      encodeJs11Event(1, JS_EVENT_BUTTON | JS_EVENT_INIT, 10, 0),
+      encodeJs11Event(1, JS_EVENT_AXIS | JS_EVENT_INIT, 0, 0),
+      encodeJs11Event(1, JS_EVENT_AXIS | JS_EVENT_INIT, 1, -1),
+    ]);
+    expect(detectJsLayout(buffer, buffer.length)).toBe('js11');
+  });
+
+  it('falls back to non-INIT records (INIT-flag first, then plain types)', () => {
+    const legacy = encodeJsEvent(1, JS_EVENT_BUTTON, 3, 1);
+    expect(detectJsLayout(legacy, legacy.length)).toBe('legacy');
+    const legacyAxis = encodeJsEvent(1, JS_EVENT_AXIS, 0, 100);
+    expect(detectJsLayout(legacyAxis, legacyAxis.length)).toBe('legacy');
+    // A js11 axis event with a large s16 value: the legacy type slot is junk,
+    // only the js11 type byte is valid.
+    const js11Axis = encodeJs11Event(1, JS_EVENT_AXIS, 0, 100);
+    expect(detectJsLayout(js11Axis, js11Axis.length)).toBe('js11');
+  });
+
+  it('returns null when no record identifies the layout', () => {
+    const junk = Buffer.alloc(JS_EVENT_SIZE * 2, 0xff);
+    expect(detectJsLayout(junk, junk.length)).toBeNull();
+    expect(detectJsLayout(Buffer.alloc(0), 0)).toBeNull();
+    // Trailing partial record alone: not enough.
+    expect(detectJsLayout(Buffer.alloc(4), 4)).toBeNull();
+  });
+});
+
+describe('axisButtonFor / axisTransitions with the js11 layout', () => {
+  // The vpad pad exposes its D-pad as full-range axes 6 (X) and 7 (Y) under
+  // the js11 ABI. They must synthesize dedicated direction buttons 20-23.
+  it('synthesizes direction buttons from js11 dpad axes 6/7', () => {
+    expect(axisButtonFor(6, -127, undefined, 'js11')).toBe(20); // left
+    expect(axisButtonFor(6, 127, undefined, 'js11')).toBe(21); // right
+    expect(axisButtonFor(7, -127, undefined, 'js11')).toBe(22); // up
+    expect(axisButtonFor(7, 127, undefined, 'js11')).toBe(23); // down
+    expect(axisButtonFor(6, 0, undefined, 'js11')).toBeNull();
+    expect(axisButtonFor(7, 10, undefined, 'js11')).toBeNull(); // inside deadzone
+  });
+
+  it('does NOT treat axes 6/7 as dpad under the legacy layout (throttle/rudder)', () => {
+    expect(axisButtonFor(6, -127)).toBeNull();
+    expect(axisButtonFor(7, 127)).toBeNull();
+  });
+
+  it('keeps the left stick on 16-19 for both layouts', () => {
+    expect(axisButtonFor(0, -100, undefined, 'js11')).toBe(16);
+    expect(axisButtonFor(1, 100, undefined, 'js11')).toBe(19);
+  });
+
+  it('axisTransitions carries the layout through', () => {
+    expect(axisTransitions(7, -32767, null, undefined, 'js11')).toEqual([
+      { buttonCode: 22, value: 1 },
+    ]);
+    expect(axisTransitions(7, 0, 22, undefined, 'js11')).toEqual([{ buttonCode: 22, value: 0 }]);
   });
 });
