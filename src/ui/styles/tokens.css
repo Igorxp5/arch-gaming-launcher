@@ -7,4 +7,25 @@
   --color-text-muted: #8b909c;
   --color-accent: #e05757;
   --font-ui: 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Focus/accent blues (docs/UI_REFERENCE.html `--blue`/`--blue2`). */
+  --color-primary: #2f7bff;
+  --color-primary-light: #7fb0ff;
+
+  /* Gamepad legend buttons. */
+  --color-btn-a: #6dc04b;
+  --color-btn-b: #e5453c;
+  --color-btn-x: #3d8bfd;
+  --color-btn-y: #f2c230;
+  --color-dpad: #444444;
+  --color-conn-dot: #4cff8a;
+
+  /* Background crossfade (reference `.bg`). */
+  --bg-inset: -3rem;
+  --bg-blur: 2.2rem;
+  --bg-crossfade: 0.7s;
+
+  /* Header/footer padding (reference `header`/`footer`). */
+  --header-padding: 2.2rem 4rem 0;
+  --footer-padding: 1.2rem 4rem 1.8rem;
 }

@@ -14,3 +14,9 @@ body {
   font-family: var(--font-ui);
   overflow: hidden;
 }
+
+/* Reference UI scales rem against a 120x67.5 virtual viewport so all
+   rem-based sizes adapt to the screen (UI_REFERENCE.html `:root`). */
+html {
+  font-size: min(calc(100vw / 120), calc(100vh / 67.5));
+}
