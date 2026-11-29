@@ -7,7 +7,10 @@
  *    directly) with the optional env vars `GAMELAUNCHER_CONFIG`,
  *    `GAMELAUNCHER_PORT` and `GAMELAUNCHER_DRY_RUN` (see
  *    `config/launcher.yaml.example`).
- * 2. On success the FIRST line this process ever writes to stdout is exactly:
+ * 2. At the default logging level the transport logs noise to stdout, so the
+ *    handshake is NOT necessarily the first line: consumers must scan stdout
+ *    for the ready-prefix line (exactly one appears) — this is what the
+ *    shell's `ReadyLineScanner` and the boot tests do:
  *
  *       GAMELAUNCHER_READY {"port":<n>,"assetsDir":"<abs path>"}
  *
