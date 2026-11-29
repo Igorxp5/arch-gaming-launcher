@@ -73,7 +73,7 @@ U07 ──> U08 ─────────────────────�
 | U08 | UI | Visual parity review against `UI_REFERENCE.html` | U07 | done |
 | U09 | Shell | Electron shell: `app://`, server supervisor and window | F01, S06, U06 | done |
 | U09b | Shell | Electron sandboxed preload: `contextBridge` WS port channel | U09 | done |
-| U10 | Final | End-to-end smoke, full suite and production build | U08, U09, S07 | todo |
+| U10 | Final | End-to-end smoke, full suite and production build | U08, U09, S07 | done |
 
 ## Parallel waves
 
