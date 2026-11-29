@@ -11,7 +11,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "npm run build:ui && npm run build:server",
     "build:ui": "ng build",
-    "build:server": "esbuild src/server/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/server/main.js",
+    "build:server": "esbuild src/server/main.ts --bundle --platform=node --format=esm --target=node22 --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" --outfile=dist/server/main.js",
     "start": "node dist/server/main.js",
     "test": "npm run test:server && npm run test:ui",
     "test:server": "vitest run",
