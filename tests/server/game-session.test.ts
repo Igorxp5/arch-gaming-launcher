@@ -217,6 +217,7 @@ function makeHarness(
   });
   const router = new ActionRouter();
   router.register('open_game', service.openGame);
+  router.register('close_game', service.closeGame);
   return { service, router, runner, events, logLines: lines };
 }
 
@@ -633,6 +634,165 @@ describe('GameSessionService leak safety', () => {
         expect(snapshot).not.toContain(secret);
       }
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// close_game
+// ---------------------------------------------------------------------------
+
+/** Send `close_game { confirm: true }` through the real router. */
+async function sendCloseGame(
+  router: ActionRouter,
+  correlationId = 'c-close',
+): Promise<ReplyEnvelope | null> {
+  const envelope = buildActionEnvelope('close_game', { confirm: true }, correlationId);
+  return router.handle(JSON.stringify(envelope));
+}
+
+describe('GameSessionService.closeGame', () => {
+  it('acknowledges immediately and kills the running game', async () => {
+    const h = makeHarness();
+    await sendOpenGame(h.router, 'steam/hades');
+    h.events.length = 0;
+
+    const reply = await sendCloseGame(h.router);
+
+    expect(reply).toMatchObject({ kind: 'reply', ok: true, result: { gameId: 'steam/hades' } });
+    // The ack resolves before the process is gone: termination is in flight.
+    expect(h.runner.processes[0]!.killCalls).toBe(1);
+    expect(h.events).toEqual([]);
+
+    // The process observes the signal: `game_closed` follows, exactly once.
+    h.runner.processes[0]!.settleKill();
+    h.runner.processes[0]!.exitWith({ exitCode: null, signal: 'SIGTERM' });
+    await settle();
+
+    expect(h.events).toEqual([
+      {
+        event: 'game_closed',
+        payload: { gameId: 'steam/hades', exitCode: null, signal: 'SIGTERM', durationMs: expect.any(Number) },
+      },
+    ]);
+    expect(h.service.runningGameId).toBeNull();
+    expect(h.service.busy).toBe(false);
+  });
+
+  it('emits game_closed exactly once when the game also exits naturally', async () => {
+    const h = makeHarness();
+    await sendOpenGame(h.router, 'steam/hades');
+    h.events.length = 0;
+
+    await sendCloseGame(h.router);
+    const process = h.runner.processes[0]!;
+    process.exitWith({ exitCode: 0, signal: null });
+    process.settleKill();
+    await settle();
+    await settle();
+
+    const closed = h.events.filter((entry) => entry.event === 'game_closed');
+    expect(closed).toHaveLength(1);
+    expect(closed[0]!.payload).toMatchObject({ gameId: 'steam/hades', exitCode: 0 });
+  });
+
+  it('answers GAME_NOT_RUNNING when nothing runs and never touches the runner', async () => {
+    const h = makeHarness();
+
+    const reply = await sendCloseGame(h.router);
+
+    expect(reply).toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } });
+    expect(replyMessage(reply)).toContain('No game is running');
+    expect(h.runner.launches).toHaveLength(0);
+    expect(h.events).toEqual([]);
+  });
+
+  it('answers GAME_NOT_RUNNING again after the game closed', async () => {
+    const h = makeHarness();
+    await sendOpenGame(h.router, 'steam/hades');
+    h.runner.processes[0]!.settleKill();
+    h.runner.processes[0]!.exitWith({ exitCode: 0, signal: null });
+    await settle();
+
+    const reply = await sendCloseGame(h.router);
+    expect(reply).toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } });
+  });
+
+  it('closes a game whose spawn is still in flight (stop flag consumed by open_game)', async () => {
+    const h = makeHarness();
+    h.runner.holdNextSpawn = true;
+    const opening = sendOpenGame(h.router, 'steam/hades');
+    await settle();
+
+    const reply = await sendCloseGame(h.router);
+    expect(reply).toMatchObject({ ok: true, result: { gameId: 'steam/hades' } });
+
+    h.runner.releasePendingSpawn();
+    await settle();
+    // The just-spawned session is torn down right away.
+    const process = h.runner.processes[0]!;
+    expect(process.killCalls).toBe(1);
+    process.settleKill();
+    process.exitWith({ exitCode: null, signal: 'SIGTERM' });
+
+    const openReply = await opening;
+    await settle();
+
+    expect(openReply).toMatchObject({ ok: true, result: { gameId: 'steam/hades' } });
+    expect(h.service.runningGameId).toBeNull();
+    expect(h.events.map((entry) => entry.event)).toEqual(['game_started', 'game_closed']);
+  });
+
+  it('is idempotent: a second close while the first is in flight kills only once', async () => {
+    const h = makeHarness();
+    await sendOpenGame(h.router, 'steam/hades');
+
+    await sendCloseGame(h.router, 'c-1');
+    await sendCloseGame(h.router, 'c-2');
+
+    expect(h.runner.processes[0]!.killCalls).toBe(1);
+  });
+
+  it('never leaks launch data into the close reply, events or logs', async () => {
+    const secrets = ['/opt/games/bin/hades-game', '--fullscreen', 'SECRET_TOKEN', '/mnt/library'];
+    const h = makeHarness(
+      new Map([
+        [
+          'steam/hades',
+          {
+            game: catalogGame('steam/hades', 'Hades'),
+            launch: makeLaunch(secrets[0]!, {
+              args: [secrets[1]!],
+              cwd: secrets[3]!,
+              env: Object.freeze({ TOKEN: secrets[2]! }),
+            }),
+          },
+        ],
+      ]),
+    );
+    await sendOpenGame(h.router, 'steam/hades');
+    h.runner.processes[0]!.settleKill();
+    h.runner.processes[0]!.exitWith({ exitCode: 0, signal: null });
+    await settle();
+
+    const closeReply = await sendCloseGame(h.router);
+    const observed: string[] = [JSON.stringify(closeReply)];
+    for (const entry of h.events) observed.push(`${entry.event} ${JSON.stringify(entry.payload)}`);
+    observed.push(...h.logLines);
+
+    for (const snapshot of observed) {
+      for (const secret of secrets) expect(snapshot).not.toContain(secret);
+    }
+  });
+
+  it('rejects an unconfirmed close_game with INVALID_PAYLOAD (contract schema)', async () => {
+    const h = makeHarness();
+    await sendOpenGame(h.router, 'steam/hades');
+
+    const envelope = { kind: 'action', action: 'close_game', payload: {}, correlationId: 'c-x' };
+    const reply = await h.router.handle(JSON.stringify(envelope));
+
+    expect(reply).toMatchObject({ ok: false, error: { code: 'INVALID_PAYLOAD' } });
+    expect(h.runner.processes[0]!.killCalls).toBe(0);
   });
 });
 

@@ -4,7 +4,7 @@
  * `bootstrap()` is the ONLY place where the server track decides *which*
  * implementations run: it loads `config/launcher.yaml`, builds the logger,
  * bus and router, instantiates the services and the WebSocket transport,
- * registers the three contract actions and starts listening. `main.ts` is a
+ * registers the four contract actions and starts listening. `main.ts` is a
  * thin standalone entry around it; the Electron shell (U09) may call
  * `bootstrap()` in-process instead of spawning.
  *
@@ -47,6 +47,7 @@ import { isDryRunEnabled, createDryRunPowerExecutor, createLinuxPowerExecutor } 
 import { LinuxControllerSource } from './adapters/linux/controller-source';
 import { createLinuxProcessRunner } from './adapters/linux/process-runner';
 import { EventBus } from './bus';
+import { createGameMenuWatcher } from './services/game-menu';
 import { GameSessionService, type ProcessExitInfo, type ProcessRunner, type RunningProcess } from './services/game-session';
 import { ControllerService, type ControllerSource } from './services/controller-service';
 import { DEFAULT_GAMES_CONFIG_PATH, loadGamesRepository, type FrozenGameLaunch } from './services/games-repository';
@@ -303,10 +304,20 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Launche
     logger,
   });
 
-  // The three contract actions (docs/PROTOCOL.md).
+  // The four contract actions (docs/PROTOCOL.md).
   router.register('list_games', () => games.listGamesResult(session.runningGameId));
   router.register('open_game', session.openGame);
+  router.register('close_game', session.closeGame);
   router.register('shutdown', power.shutdown);
+
+  // A Menu press while a game runs asks the UI to offer the close-game dialog
+  // (docs/PROTOCOL.md §`game_menu_requested`). It listens on the bus, so it is
+  // attached before the controller source can emit anything.
+  const menuWatcher = createGameMenuWatcher({
+    bus,
+    runningGameId: () => session.runningGameId,
+    logger,
+  });
 
   const source: ControllerSource =
     options.controllerSource ?? new LinuxControllerSource({ logger });
@@ -329,6 +340,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Launche
     // Nothing is listening, but the controller source is already attached:
     // tear it down so a failed bootstrap leaves no open handles behind.
     await controller.stop().catch(() => {});
+    menuWatcher.stop();
     bus.clear();
     throw error;
   }
@@ -338,6 +350,7 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Launche
     if (stopped) return;
     stopped = true;
     logger.info('launcher shutting down');
+    menuWatcher.stop();
     await controller.stop().catch((error: unknown) => logger.error('controller stop failed', error));
     await session.stopRunningGame().catch((error: unknown) => logger.error('game stop failed', error));
     await transport.close().catch((error: unknown) => logger.error('transport close failed', error));

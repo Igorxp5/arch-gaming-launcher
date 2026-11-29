@@ -77,7 +77,7 @@ U07 ──> U08 ─────────────────────�
 | U09b | Shell | Electron sandboxed preload: `contextBridge` WS port channel | U09 | done |
 | U10 | Final | End-to-end smoke, full suite and production build | U08, U09, S07 | done |
 | C1 | Contracts | Menu action, `game_menu_requested` event and `close_game` action | F02 | done |
-| S8 | Server | `close_game` action and menu-request detection | C1 | todo |
+| S8 | Server | `close_game` action and menu-request detection | C1 | done |
 | U11 | UI | Close-game dialog driven by `game_menu_requested` | C1 | todo |
 | U11b | Shell | Raise the launcher window through the preload bridge | U09 | todo |
 

@@ -388,6 +388,7 @@ describe('ControllerService input validation', () => {
     expect(mapButtonCodeToAction(0)).toBe('ok');
     expect(mapButtonCodeToAction(1)).toBe('back');
     expect(mapButtonCodeToAction(8)).toBe('power');
+    expect(mapButtonCodeToAction(9)).toBe('menu');
     expect(mapButtonCodeToAction(12)).toBe('up');
     expect(mapButtonCodeToAction(13)).toBe('down');
     expect(mapButtonCodeToAction(14)).toBe('left');
@@ -400,9 +401,28 @@ describe('ControllerService input validation', () => {
     expect(mapButtonCodeToAction(42)).toBeNull();
     // Every semantic action appears, and no unmapped actions leak in.
     expect([...new Set(Object.values(BUTTON_ACTION_MAP))].sort()).toEqual(
-      ['back', 'down', 'left', 'ok', 'power', 'right', 'up'].sort(),
+      ['back', 'down', 'left', 'menu', 'ok', 'power', 'right', 'up'].sort(),
     );
-    expect(Object.keys(BUTTON_ACTION_MAP)).toHaveLength(15);
+    expect(Object.keys(BUTTON_ACTION_MAP)).toHaveLength(16);
+  });
+
+  it('maps the Start/Menu button (js 9) through the normal phase pipeline', async () => {
+    const { service, source, clock, events } = setup();
+    await service.start();
+    source.connect(identity(), 0);
+    events.length = 0;
+
+    source.button(0, 9, 1);
+    expect(events).toEqual([{ event: 'controller_input', payload: { index: 0, action: 'menu', phase: 'press' } }]);
+
+    // Held Menu auto-repeats like every other mapped button, then releases.
+    events.length = 0;
+    clock.advance(350);
+    expect(events).toEqual([{ event: 'controller_input', payload: { index: 0, action: 'menu', phase: 'repeat' } }]);
+
+    events.length = 0;
+    source.button(0, 9, 0);
+    expect(events).toEqual([{ event: 'controller_input', payload: { index: 0, action: 'menu', phase: 'release' } }]);
   });
 });
 

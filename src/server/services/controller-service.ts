@@ -16,7 +16,7 @@
  *    no `controller_connected` / `controller_disconnected` / `controller_input`
  *    ever references its index, and at most one debug line is logged per
  *    device. Buttons of an ignored device are dropped silently.
- * 2. Button mapping — raw js button codes → the seven semantic actions in
+ * 2. Button mapping — raw js button codes → the eight semantic actions in
  *    `CONTROLLER_ACTIONS`. Codes with no mapping are ignored.
  * 3. Phases — the first `value 1` of a press → `press`, `value 0` →
  *    `release` (exactly once per press), and while the button is held the
@@ -115,6 +115,7 @@ export const SYSTEM_CLOCK: ControllerServiceClock = {
  * | 0         | A (bottom face)                  | `ok`    |
  * | 1         | B (right face)                   | `back`  |
  * | 8         | Select / Back / Mode / Guide     | `power` |
+ * | 9         | Start / Menu                     | `menu`  |
  * | 12        | d-pad up                         | `up`    |
  * | 13        | d-pad down                       | `down`  |
  * | 14        | d-pad left                       | `left`  |
@@ -130,13 +131,16 @@ export const SYSTEM_CLOCK: ControllerServiceClock = {
  * | other     | unknown / unmapped               | —       |
  *
  * All other face/shoulder/trigger/stick-press buttons and the right stick
- * are intentionally unmapped: the launcher UI only needs the seven semantic
- * actions. Unknown codes are ignored.
+ * are intentionally unmapped: the launcher UI only needs the eight semantic
+ * actions. Unknown codes are ignored. `menu` is mapped but never drives
+ * navigation: the game-menu watcher (see `services/game-menu.ts`) turns a
+ * press into `game_menu_requested` while a game runs.
  */
 export const BUTTON_ACTION_MAP: Readonly<Record<number, ControllerAction>> = Object.freeze({
   0: 'ok',
   1: 'back',
   8: 'power',
+  9: 'menu',
   12: 'up',
   13: 'down',
   14: 'left',

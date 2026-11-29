@@ -6,6 +6,11 @@
  * lifecycle (`game_started` / `game_closed` / `game_open_failed`) follows as
  * bus events. Only one game runs at a time.
  *
+ * `close_game` (docs/PROTOCOL.md §`close_game`) is the mirror: it acknowledges
+ * with the id of the game being stopped and terminates it in the background,
+ * so `game_closed` arrives as an event. With nothing running it answers
+ * `GAME_NOT_RUNNING`.
+ *
  * Process side effects (AGENTS.md §8) live entirely behind the injected
  * `ProcessRunner` port below; the Linux adapter implements it
  * (`src/server/adapters/linux/process-runner.ts`), tests inject fakes. This
@@ -47,7 +52,7 @@
  * order is always `game_started` → `game_closed`, and `game_closed` fires
  * exactly once (also across `stopRunningGame` racing a natural exit).
  */
-import type { OpenGamePayload } from '../../contracts/actions';
+import type { CloseGamePayload, OpenGamePayload } from '../../contracts/actions';
 import type { ServerBus } from '../bus';
 import { NOOP_LOGGER, type Logger } from '../transport/logger';
 import { RouterError } from '../transport/router';
@@ -55,6 +60,9 @@ import type { CatalogGame, FrozenGameLaunch, GamesRepository } from './games-rep
 
 /** Success result for `open_game` (matches `actionResultSchemas.open_game`). */
 export type OpenGameResult = { gameId: string };
+
+/** Success result for `close_game` (matches `actionResultSchemas.close_game`). */
+export type CloseGameResult = { gameId: string };
 
 /** The wait status of an exited process: exit code XOR signal. */
 export interface ProcessExitInfo {
@@ -275,6 +283,33 @@ export class GameSessionService {
       await session.exitHandled;
     }
     return { gameId };
+  };
+
+  /**
+   * `close_game` action handler — register as
+   * `router.register('close_game', gameSession.closeGame)`.
+   *
+   * - nothing running and nothing spawning → `RouterError('GAME_NOT_RUNNING')`;
+   * - otherwise the termination is STARTED IN THE BACKGROUND and the ack
+   *   resolves immediately: the reply only acknowledges the request, while the
+   *   termination itself is reported by `game_closed` (still exactly once).
+   *   Awaiting the exit here would deliver the reply after its own event.
+   *
+   * Bound as an arrow function so it survives being passed around unbound.
+   */
+  readonly closeGame = async (_payload: CloseGamePayload): Promise<CloseGameResult> => {
+    const current = this.active?.gameId ?? this.pendingGameId;
+    if (current === null || current === undefined) {
+      throw new RouterError('GAME_NOT_RUNNING', 'No game is running');
+    }
+
+    this.logger.info(`close requested for game '${current}'`, { gameId: current });
+    // Fire-and-forget: `stopRunningGame()` waits for the kill and the exit
+    // handler, so `game_closed` is emitted before the slot frees itself.
+    void this.stopRunningGame().catch((error: unknown) => {
+      this.logger.error(`failed to close game '${current}'`, error);
+    });
+    return { gameId: current };
   };
 
   /**
