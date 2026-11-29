@@ -44,8 +44,16 @@ const READY_PREFIX = 'GAMELAUNCHER_READY ';
 const OPEN_TIMEOUT_MS = 20_000;
 
 const log = (message) => console.log(`[e2e] ${message}`);
+/** @type {import('node:child_process').ChildProcess | null} */
+let server = null;
 const fail = (message) => {
   console.error(`[e2e] FAIL: ${message}`);
+  // Never leave the spawned server orphaned behind a failure exit.
+  try {
+    server?.kill('SIGKILL');
+  } catch {
+    /* already dead */
+  }
   process.exit(1);
 };
 
@@ -55,7 +63,7 @@ mkdirSync(path.join(workDir, 'config'), { recursive: true });
 copyFileSync(fixtureGames, path.join(workDir, 'config', 'games.yaml'));
 
 // --- 1+2. spawn the built server, await the ready handshake --------------
-const server = spawn(process.execPath, [serverEntry], {
+server = spawn(process.execPath, [serverEntry], {
   cwd: workDir,
   env: { ...process.env, GAMELAUNCHER_DRY_RUN: '1', GAMELAUNCHER_PORT: '0' },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -105,7 +113,6 @@ const exitPromise = new Promise((resolve) => {
 });
 
 const watchdog = setTimeout(() => {
-  server.kill('SIGKILL');
   fail(`smoke did not finish within ${OPEN_TIMEOUT_MS}ms`);
 }, OPEN_TIMEOUT_MS);
 watchdog.unref?.();
