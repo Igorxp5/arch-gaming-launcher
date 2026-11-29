@@ -1,6 +1,6 @@
 # PLAN — Task Board
 
-Last updated: 2026-11-20
+Last updated: 2026-11-28
 
 ## How to use this file
 
@@ -21,7 +21,9 @@ Last updated: 2026-11-20
 - Events: `game_started`, `game_closed`, `game_open_failed`, `controller_connected`, `controller_disconnected`, `controller_input`.
 - Tests: Vitest, Node environment for server/contracts, jsdom for UI.
 - Type checking: `npm run typecheck` (`tsc --noEmit`) must pass alongside the test suites.
-- Configuration: `config/games.yaml` is local-only and gitignored; `config/games.yaml.example` is committed.
+- Configuration: `config/games.yaml` and `config/launcher.yaml` are local-only and gitignored; `config/games.yaml.example` and `config/launcher.yaml.example` are committed.
+- Runtime config precedence: environment variables override `config/launcher.yaml`, which overrides built-in defaults. A missing `launcher.yaml` uses defaults; a malformed one is a clear startup error.
+- Controller allowlisting: `launcher.yaml` may define device match rules. Empty/omitted `allow` accepts every joystick (fail-open); when rules exist, non-matching devices are fully ignored — no events, no UI trace.
 - Commits: Conventional Commits.
 
 ## Parallel tracks
@@ -109,7 +111,7 @@ A wave is only a suggestion: a task may start as soon as its own dependencies ar
 - `npm run build` creates `dist/ui/browser/index.html` and `dist/server/main.js`.
 - `npm test` runs at least one smoke test and passes.
 - `npm run typecheck` passes with no TypeScript errors.
-- `.gitignore` excludes `config/games.yaml` while `config/games.yaml.example` remains tracked.
+- `.gitignore` excludes `config/games.yaml` and `config/launcher.yaml` while `config/games.yaml.example` and `config/launcher.yaml.example` remain tracked.
 - `git status` is clean and the scaffold is committed.
 
 **Commit**: `chore: initialize project scaffold`
@@ -119,13 +121,17 @@ A wave is only a suggestion: a task may start as soon as its own dependencies ar
 **Deliverables**
 
 - `src/contracts/` with envelope builders/parsers, action names, event names, Zod schemas, error codes and asset URL helpers.
+- Zod schema for `config/launcher.yaml` (`version`, `server.port`, `server.dryRun`, `logging.level`, `controller.deny`/`controller.allow` device match rules) shared by server code and tests.
+- Device match rule shape: `name` (case-insensitive glob against the kernel input device name), `vendor` + `product` (hex VID/PID, only valid together), `path` (sysfs DEVPATH glob). Fields inside one rule are AND-ed; multiple rules are OR-ed.
 - `docs/PROTOCOL.md` documenting every action, event, payload and error code.
-- `docs/ARCHITECTURE.md` documenting modules, boundaries, process topology and data flow.
+- `docs/ARCHITECTURE.md` documenting modules, boundaries, process topology, data flow and configuration layering (`launcher.yaml` + env precedence).
+- `config/launcher.yaml.example` with commented sample rules (e.g. `allow: [{ name: "vpad*" }]`).
 - Shared types used by both server and Angular UI.
 
 **Verification**
 
 - Schema tests: valid action accepted, unknown action rejected, invalid payload rejected, valid event accepted.
+- `launcher.yaml` schema tests: valid config accepted; bad `version`, unknown keys, malformed rules and `vendor` without `product` rejected.
 - `docs/PROTOCOL.md` names match `src/contracts` exactly.
 - `npm run typecheck` and `npm test` pass.
 
@@ -220,6 +226,9 @@ A wave is only a suggestion: a task may start as soon as its own dependencies ar
 
 - `src/server/services/controller-service.ts` with an injected controller-source port.
 - Linux joystick source reading `/dev/input/js*` with hotplug detection.
+- On hotplug, capture device identity before accepting: device name (`EVIOCGNAME`/jsd `name`), VID/PID (`EVIOCGID`) and sysfs DEVPATH. Virtual uinput pads have no udev USB properties, so identity must come from the input core, not `by-id` symlinks.
+- Pure, unit-testable device filter evaluator over `launcher.yaml` `controller.deny`/`controller.allow` rules: a device matching any `deny` rule is ignored; otherwise, if `allow` is non-empty and the device matches no rule, it is ignored; if both lists are empty/absent every device is accepted (fail-open default).
+- Ignored devices are fully invisible: never open them, emit no `controller_connected`/`controller_disconnected`/`controller_input`, no log spam beyond a single debug line.
 - Raw buttons mapped to semantic actions: `left`, `right`, `up`, `down`, `ok`, `back`, `power`.
 - Events: `controller_connected`, `controller_disconnected`, `controller_input`.
 - Press/repeat/release phases; repeat throttling; unknown buttons ignored.
@@ -230,6 +239,7 @@ A wave is only a suggestion: a task may start as soon as its own dependencies ar
 - Button press emits `controller_input` with `phase: "press"` and correct semantic action.
 - Held button emits repeats; release emits `release`.
 - Unknown buttons and malformed input are ignored.
+- Filter tests with a fake source: with `allow: [{ name: "vpad*" }]`, a device named `vpad Slot 1` is accepted and a `Logitech Dual Action` is ignored with zero events; empty `allow` accepts both; a `deny` match beats an `allow` match; `name` globs are case-insensitive; `vendor`/`product` rules match only when both fields equal the device's VID/PID.
 - Unit tests pass.
 
 **Commit**: `feat(server/controller): add linux controller input service`
@@ -240,6 +250,8 @@ A wave is only a suggestion: a task may start as soon as its own dependencies ar
 
 - `src/server/bootstrap.ts`: inject config, adapters, services, bus and transport.
 - `src/server/main.ts`: standalone entry. Binds an ephemeral port unless configured.
+- Load `config/launcher.yaml` (path from `GAMELAUNCHER_CONFIG`, default `config/launcher.yaml`) and validate it against the F02 schema; wire `server.port`, `server.dryRun` and `controller` rules into the services.
+- Config precedence: environment variables (`GAMELAUNCHER_PORT`, `GAMELAUNCHER_DRY_RUN`, `GAMELAUNCHER_CONFIG`) override `launcher.yaml`, which overrides defaults. Missing file → defaults; malformed file → clear startup error and non-zero exit.
 - Ready line on stdout: `GAMELAUNCHER_READY {"port":<n>,"assetsDir":"<abs path>"}`.
 - Graceful stop on `SIGTERM`/`SIGINT`; stops the game process if one is running.
 - Environment config: config path, port, dry-run.
@@ -247,6 +259,8 @@ A wave is only a suggestion: a task may start as soon as its own dependencies ar
 **Verification**
 
 - Boot test starts the server, parses the ready line, connects a client and runs `list_games`.
+- `launcher.yaml` with `server.port` is honored; env vars override the file; a malformed file fails startup with a clear error.
+- `controller` rules from the file reach the controller service (fake source: non-matching device ignored).
 - Full fake flow: `open_game` → `game_started` → exit → `game_closed`.
 - `SIGTERM` shuts down cleanly with no open handles.
 - No real poweroff is executed.
