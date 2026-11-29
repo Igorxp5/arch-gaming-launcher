@@ -1,0 +1,214 @@
+/**
+ * WebSocket transport.
+ *
+ * Binds **explicitly to `127.0.0.1`** (the launcher is reachable from the
+ * local machine only) on a configured port, or an ephemeral one when `port`
+ * is `0`; the actual port is exposed through {@link WsTransport.port} so the
+ * composition root can print the ready handshake (S06).
+ *
+ * Responsibilities:
+ * - accept clients and keep them in a registry;
+ * - feed every text frame to the {@link ActionRouter} and send the returned
+ *   reply back to that client only;
+ * - subscribe to the bus and broadcast contract event envelopes to every
+ *   connected client;
+ * - never crash: malformed input, handler failures and socket errors are
+ *   logged, the connection and the server stay alive;
+ * - close cleanly (bus subscription, all client sockets, then the listening
+ *   socket) so nothing keeps the event loop alive.
+ */
+import { WebSocket, WebSocketServer, type RawData } from 'ws';
+
+import { buildEventEnvelope } from '../../contracts/envelopes';
+import type { EventName, EventPayloadMap } from '../../contracts/events';
+import type { ServerBus, Unsubscribe } from '../bus';
+import type { ActionRouter } from './router';
+import { NOOP_LOGGER, type Logger } from './logger';
+
+/** The only interface this server ever binds to. Never a routable address. */
+export const WS_BIND_HOST = '127.0.0.1';
+
+export interface WsTransportOptions {
+  /** Port to bind. `0` (default) lets the OS pick an ephemeral port. */
+  port?: number;
+  /** Router that answers client messages. */
+  router: ActionRouter;
+  /** Bus whose events are broadcast to every client. */
+  bus: ServerBus;
+  logger?: Logger;
+}
+
+export class WsTransport {
+  private readonly router: ActionRouter;
+  private readonly bus: ServerBus;
+  private readonly logger: Logger;
+  private readonly portOption: number;
+
+  private wss: WebSocketServer | null = null;
+  private starting: Promise<number> | null = null;
+  private unsubscribeBus: Unsubscribe | null = null;
+  private readonly clients = new Set<WebSocket>();
+
+  constructor(options: WsTransportOptions) {
+    this.portOption = options.port ?? 0;
+    this.router = options.router;
+    this.bus = options.bus;
+    this.logger = options.logger ?? NOOP_LOGGER;
+  }
+
+  /** Bound port, or `null` before {@link start} / after {@link close}. */
+  get port(): number | null {
+    const address = this.wss?.address();
+    return typeof address === 'object' && address !== null ? address.port : null;
+  }
+
+  /** Bound address, or `null` when not listening. */
+  get address(): { host: string; port: number } | null {
+    const port = this.port;
+    return port === null ? null : { host: WS_BIND_HOST, port };
+  }
+
+  /** Currently connected client count. */
+  get clientCount(): number {
+    return this.clients.size;
+  }
+
+  /**
+   * Start listening on `127.0.0.1` and subscribe to the bus. Concurrent calls
+   * share the same startup.
+   *
+   * @returns the actual port (useful when `port: 0` was requested).
+   */
+  start(): Promise<number> {
+    if (this.starting) {
+      return this.starting;
+    }
+    const wss = new WebSocketServer({ host: WS_BIND_HOST, port: this.portOption });
+    wss.on('connection', (socket) => this.onConnection(socket));
+
+    this.starting = new Promise<number>((resolve, reject) => {
+      const onListening = (): void => {
+        wss.removeListener('error', onFailed);
+        this.wss = wss;
+        this.subscribeBus();
+        const port = this.port ?? 0;
+        this.logger.info(`websocket transport listening on ws://${WS_BIND_HOST}:${port}`);
+        resolve(port);
+      };
+      const onFailed = (error: Error): void => {
+        wss.removeListener('listening', onListening);
+        this.starting = null;
+        wss.close();
+        reject(error);
+      };
+      wss.once('error', onFailed);
+      wss.once('listening', onListening);
+    });
+
+    return this.starting;
+  }
+
+  /**
+   * Broadcast one contract event to every connected client. An invalid payload
+   * is rejected by the contract builder and logged, never thrown.
+   */
+  broadcast<E extends EventName>(event: E, payload: EventPayloadMap[E]): void {
+    let frame: string;
+    try {
+      frame = JSON.stringify(buildEventEnvelope(event, payload));
+    } catch (error) {
+      this.logger.error(`invalid payload for event '${event}'`, error);
+      return;
+    }
+    for (const client of this.clients) {
+      this.send(client, frame);
+    }
+  }
+
+  /**
+   * Close the transport: bus subscription, every client socket, then the
+   * listening socket. Resolves once the server is fully closed.
+   */
+  close(): Promise<void> {
+    this.unsubscribeBus?.();
+    this.unsubscribeBus = null;
+    this.starting = null;
+
+    const wss = this.wss;
+    this.wss = null;
+    if (!wss) {
+      return Promise.resolve();
+    }
+
+    for (const client of this.clients) {
+      client.terminate();
+    }
+    this.clients.clear();
+
+    return new Promise<void>((resolve, reject) => {
+      wss.close((error) => {
+        if (error) {
+          this.logger.debug('websocket transport close failed', error);
+          reject(error);
+          return;
+        }
+        this.logger.info('websocket transport closed');
+        resolve();
+      });
+    });
+  }
+
+  private subscribeBus(): void {
+    this.unsubscribeBus = this.bus.onAny((event, payload) => {
+      this.broadcast(event, payload);
+    });
+  }
+
+  private onConnection(socket: WebSocket): void {
+    this.clients.add(socket);
+    this.logger.debug(`client connected (${this.clients.size} total)`);
+
+    socket.on('message', (data: RawData, isBinary: boolean) => {
+      void this.onMessage(socket, data, isBinary);
+    });
+    socket.on('error', (error: Error) => {
+      // A broken socket must never take the server down.
+      this.logger.debug('client socket error', error);
+    });
+    socket.on('close', () => {
+      this.clients.delete(socket);
+      this.logger.debug(`client disconnected (${this.clients.size} total)`);
+    });
+  }
+
+  private async onMessage(socket: WebSocket, data: RawData, isBinary: boolean): Promise<void> {
+    if (isBinary) {
+      this.logger.debug('dropped binary frame: only JSON text frames are accepted');
+      return;
+    }
+    try {
+      const reply = await this.router.handle(data.toString());
+      if (reply) {
+        this.send(socket, JSON.stringify(reply));
+      }
+    } catch (error) {
+      this.logger.error('unexpected failure while handling a message', error);
+    }
+  }
+
+  private send(socket: WebSocket, frame: string): void {
+    if (socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    try {
+      socket.send(frame);
+    } catch (error) {
+      this.logger.debug('failed to send to client', error);
+    }
+  }
+}
+
+/** Convenience factory used by the composition root and tests. */
+export function createWsTransport(options: WsTransportOptions): WsTransport {
+  return new WsTransport(options);
+}
