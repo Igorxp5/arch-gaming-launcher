@@ -17,6 +17,11 @@
  * - `closeLaunchOverlay` → UI-side cleanup only: the contract has no cancel
  *                        action, so there is nothing to send. No pending
  *                        state is kept, hence a documented no-op.
+ * - `closeGame`          → send ONE `close_game { confirm: true }`. On success
+ *                        nothing else happens — `game_closed` follows as a
+ *                        server event. On rejection the error surfaces as a
+ *                        toast (the game is still running; Menu can be tried
+ *                        again).
  * - `screenOff`        → UI-side only: the machine already switched to the
  *                        off screen; blanking the physical display is the
  *                        shell's job (U09), not the UI's.
@@ -51,6 +56,9 @@ export class EffectsService {
       case 'closeLaunchOverlay':
         // UI-side cleanup only: no cancel action exists in the contract and
         // no pending open state is kept, so there is nothing to do here.
+        return;
+      case 'closeGame':
+        void this.closeGame();
         return;
       case 'screenOff':
         // UI-side only: the store mode already drives the off screen.
@@ -92,6 +100,24 @@ export class EffectsService {
       // Acknowledged: the machine already transitioned to `off` itself.
     } catch (err) {
       this.navigation.reportEffectResult('requestShutdown', false);
+      this.store.pushToast('error', describeError(err));
+    }
+  }
+
+  /**
+   * Send exactly ONE confirmed `close_game`. The machine already left
+   * `closing`; the teardown itself is reported by `game_closed`, which the
+   * bridge turns into the closed toast and the cleared running state.
+   */
+  private async closeGame(): Promise<void> {
+    // Remember the intent: a game the USER asked to close must not be reported
+    // as "terminated by SIGTERM" (that is how we always kill it).
+    this.store.setCloseRequestedGameId(this.store.runningGameId());
+    try {
+      await this.ws.request('close_game', { confirm: true });
+    } catch (err) {
+      // The game is still running: say so. The user can press Menu again.
+      this.store.setCloseRequestedGameId(null);
       this.store.pushToast('error', describeError(err));
     }
   }

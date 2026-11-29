@@ -3,7 +3,7 @@
  * updates, using a fake WsClient (no sockets involved).
  */
 import { TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildEventEnvelope, type ErrorCode } from '../../src/contracts';
 import { BridgeService } from '../../src/ui/app/core/bridge.service';
 import { LauncherStore } from '../../src/ui/app/core/launcher-store';
@@ -124,5 +124,94 @@ describe('BridgeService', () => {
       buildEventEnvelope('controller_input', { index: 0, action: 'right', phase: 'press' }),
     );
     expect(store.lastControllerInput()).toEqual({ index: 0, action: 'right', phase: 'press' });
+  });
+
+  describe('game_menu_requested (in-game quit)', () => {
+    type BridgeShim = { __GL_BRIDGE?: { raise?: () => void } };
+    const target = window as unknown as BridgeShim;
+    let previous: BridgeShim['__GL_BRIDGE'] | undefined;
+
+    beforeEach(() => {
+      previous = target.__GL_BRIDGE;
+    });
+    afterEach(() => {
+      if (previous === undefined) delete target.__GL_BRIDGE;
+      else target.__GL_BRIDGE = previous;
+    });
+
+    it('opens the close-game dialog and raises the shell window exactly once', () => {
+      const raise = vi.fn();
+      target.__GL_BRIDGE = { raise };
+      store.setRunningGameId('steam/hades');
+
+      ws.eventsSubject.next(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+
+      expect(store.mode()).toBe('closing');
+      expect(store.focus().dialogFocus).toBe('cancel');
+      expect(raise).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens the dialog even without a shell bridge (plain ng serve)', () => {
+      delete target.__GL_BRIDGE;
+
+      expect(() =>
+        ws.eventsSubject.next(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' })),
+      ).not.toThrow();
+      expect(store.mode()).toBe('closing');
+    });
+
+    it('repeated requests never stack: the dialog stays open once', () => {
+      const raise = vi.fn();
+      target.__GL_BRIDGE = { raise };
+
+      ws.eventsSubject.next(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+      ws.eventsSubject.next(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+
+      expect(store.mode()).toBe('closing');
+      expect(raise).toHaveBeenCalledTimes(2); // every press raises: never debounced away
+    });
+
+    it('a menu press while the machine is elsewhere still lands the dialog', () => {
+      store.setMode('off');
+      ws.eventsSubject.next(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+      expect(store.mode()).toBe('closing');
+    });
+  });
+
+  describe('game_closed while the close-game dialog is open', () => {
+    it('dismisses the dialog and keeps the closed toast', () => {
+      store.setCatalog(makeListGamesResult());
+      store.setRunningGameId('steam/hades');
+      ws.eventsSubject.next(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+      expect(store.mode()).toBe('closing');
+
+      ws.eventsSubject.next(
+        buildEventEnvelope('game_closed', {
+          gameId: 'steam/hades',
+          exitCode: null,
+          signal: 'SIGTERM',
+          durationMs: 5000,
+        }),
+      );
+
+      expect(store.mode()).toBe('main');
+      expect(store.runningGameId()).toBeNull();
+      expect(store.toasts().map((toast) => toast.message)).toEqual([
+        'Hades was terminated by SIGTERM after 5s',
+      ]);
+    });
+
+    it('leaves other modes alone (regression)', () => {
+      store.setMode('power');
+      ws.eventsSubject.next(
+        buildEventEnvelope('game_closed', {
+          gameId: 'steam/hades',
+          exitCode: 0,
+          signal: null,
+          durationMs: 1000,
+        }),
+      );
+      expect(store.mode()).toBe('power');
+    });
   });
 });

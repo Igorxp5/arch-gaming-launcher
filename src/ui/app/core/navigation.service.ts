@@ -53,6 +53,15 @@ export class NavigationService {
     this.handleEvent(focusEventForAction(action));
   }
 
+  /**
+   * Ask the machine for the close-game dialog. Driven by the server's
+   * `game_menu_requested` event (BridgeService), never by the raw `menu`
+   * action — the server is the one that knows a game is running.
+   */
+  requestGameMenu(): void {
+    this.handleEvent({ type: 'menu-requested' });
+  }
+
   /** Route one event through the machine and apply the outcome. */
   handleEvent(event: FocusEvent): void {
     const synced = syncFocusState(this.machineState, {

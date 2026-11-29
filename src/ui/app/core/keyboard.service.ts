@@ -28,6 +28,10 @@ export const KEY_ACTION_MAP: Readonly<Record<string, ControllerAction>> = Object
   Backspace: 'back',
   p: 'power',
   P: 'power',
+  // Start/Menu parity with js button 9: harmless in the launcher (the machine
+  // ignores `menu`), the dialog is opened by the server's menu event.
+  m: 'menu',
+  M: 'menu',
 });
 
 /** Semantic action for a KeyboardEvent-like `key`, or null. */

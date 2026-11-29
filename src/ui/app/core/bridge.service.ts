@@ -82,7 +82,17 @@ export class BridgeService {
         break;
       case 'game_closed':
         this.store.setRunningGameId(null);
+        // The close-game dialog is only about the running game: once it is
+        // gone there is nothing left to confirm. (Confirming already leaves
+        // `closing`; this also covers a game that exits on its own.)
+        if (this.store.mode() === 'closing') this.store.setMode('main');
         this.pushClosedToast(event.payload);
+        break;
+      case 'game_menu_requested':
+        // A Menu press during a running game, decided by the server: raise the
+        // launcher above the game and ask the user what to do.
+        raiseShellWindow();
+        this.navigation.requestGameMenu();
         break;
       case 'game_open_failed':
         this.store.setRunningGameId(null);
@@ -118,7 +128,12 @@ export class BridgeService {
   private pushClosedToast(payload: GameClosedPayload): void {
     const title = this.titleFor(payload.gameId);
     const duration = formatDuration(payload.durationMs);
-    if (payload.signal !== null) {
+    if (this.store.closeRequestedGameId() === payload.gameId) {
+      // The user closed it through the dialog: the SIGTERM we sent is not a
+      // crash, so report the same neutral wording as a graceful exit.
+      this.store.setCloseRequestedGameId(null);
+      this.store.pushToast('info', `${title} closed after ${duration}`);
+    } else if (payload.signal !== null) {
       this.store.pushToast('error', `${title} was terminated by ${payload.signal} after ${duration}`);
     } else if (payload.exitCode !== 0) {
       this.store.pushToast('error', `${title} exited with code ${payload.exitCode} after ${duration}`);
@@ -130,6 +145,17 @@ export class BridgeService {
 
 function describeError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Ask the Electron shell to lift the launcher window above the running game
+ * (`src/shell/preload.js` exposes `raise`, `ipc-main.js` handles `shell:raise`).
+ * Outside the shell (`ng serve`) there is no bridge at all, hence the fully
+ * guarded, structural access: the dialog itself does not depend on it.
+ */
+function raiseShellWindow(): void {
+  const bridge = (window as { __GL_BRIDGE?: { raise?: () => void } }).__GL_BRIDGE;
+  bridge?.raise?.();
 }
 
 /** Format a run time as `45s` or `2m 03s`. */

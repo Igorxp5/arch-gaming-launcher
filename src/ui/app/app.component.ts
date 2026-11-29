@@ -1,6 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
 import type { GameViewModel, PlatformViewModel } from '../../contracts';
 import { BackgroundComponent } from './components/background.component';
+import { CloseGameDialogComponent } from './components/close-game-dialog.component';
 import { DetailsPanelComponent } from './components/details-panel.component';
 import { FooterComponent } from './components/footer.component';
 import { GameLaneComponent } from './components/game-lane.component';
@@ -21,10 +22,10 @@ import { NavigationService } from './core/navigation.service';
  * initial `list_games` request exactly once. Renders the persistent chrome
  * (background, header, footer) around the lane area: one `GameLaneComponent`
  * per platform plus the `DetailsPanelComponent` for the focused game, and a
- * root-level overlay layer (U05) — launch overlay, power dialog and
- * screen-off screen — whose visibility is a pure `@switch` of `store.mode()`.
- * The toast host is always present and renders `store.toasts()` itself.
- * Components read the store, never the transport.
+ * root-level overlay layer (U05) — launch overlay, power dialog, close-game
+ * dialog and screen-off screen — whose visibility is a pure `@switch` of
+ * `store.mode()`. The toast host is always present and renders
+ * `store.toasts()` itself. Components read the store, never the transport.
  *
  * Card click intents are routed through `NavigationService` so ALL focus
  * transitions keep flowing through the pure focus machine:
@@ -44,6 +45,7 @@ import { NavigationService } from './core/navigation.service';
     FooterComponent,
     LaunchOverlayComponent,
     PowerDialogComponent,
+    CloseGameDialogComponent,
     ScreenOffComponent,
     ToastComponent,
   ],
@@ -81,6 +83,14 @@ import { NavigationService } from './core/navigation.service';
       }
       @case ('power') {
         <app-power-dialog
+          [dialogFocus]="store.focus().dialogFocus"
+          (cancelled)="onDialogButton('cancel')"
+          (confirmed)="onDialogButton('confirm')"
+        />
+      }
+      @case ('closing') {
+        <app-close-game-dialog
+          [gameTitle]="runningGameTitle()"
           [dialogFocus]="store.focus().dialogFocus"
           (cancelled)="onDialogButton('cancel')"
           (confirmed)="onDialogButton('confirm')"
@@ -156,6 +166,13 @@ export class AppComponent {
     return this.store.platforms()[this.store.focus().lane]?.title ?? null;
   });
 
+  /** Title of the running game for the close-game dialog, null when unknown. */
+  readonly runningGameTitle = computed<string | null>(() => {
+    const runningGameId = this.store.runningGameId();
+    if (runningGameId === null) return null;
+    return this.store.gameById().get(runningGameId)?.title ?? null;
+  });
+
   ngOnInit(): void {
     // Boot: connect and request the catalog exactly once (guarded in the
     // bridge), so the shell renders as soon as the server replies.
@@ -186,12 +203,14 @@ export class AppComponent {
   }
 
   /**
-   * Route a mouse click on a power-dialog button through the machine,
-   * mirroring the reference: focus the clicked button (left/right), then
-   * press `ok` — so cancel closes and confirm emits the shutdown effects.
+   * Route a mouse click on a dialog button through the machine, mirroring the
+   * reference: focus the clicked button (left/right), then press `ok` — so
+   * cancel closes and confirm emits the dialog's effects. Shared by the power
+   * and the close-game dialog: both are driven by `dialogFocus`.
    */
   onDialogButton(button: PowerDialogFocus): void {
-    if (this.store.mode() !== 'power') return;
+    const mode = this.store.mode();
+    if (mode !== 'power' && mode !== 'closing') return;
     if (this.navigation.state.dialogFocus !== button) {
       this.navigation.handleAction(button === 'confirm' ? 'right' : 'left');
     }

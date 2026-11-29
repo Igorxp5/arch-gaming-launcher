@@ -289,6 +289,88 @@ describe('UI-to-server wiring (real WsClient over FakeSocket)', () => {
     expect(store.toasts().at(-1)).toMatchObject({ kind: 'error', message: 'power off failed' });
   });
 
+  // --- close_game (in-game quit) --------------------------------------------------
+
+  it('confirming the close-game dialog sends exactly one close_game {confirm: true}', async () => {
+    const socket = await boot();
+
+    navigation.requestGameMenu(); // server asked: dialog opens, cancel focused
+    expect(store.mode()).toBe('closing');
+    expect(store.focus().dialogFocus).toBe('cancel');
+
+    navigation.handleAction('right'); // focus "Close Game"
+    navigation.handleAction('ok'); // confirm → closeGame effect
+    expect(store.mode()).toBe('main');
+
+    const closes = actionsOf(socket, 'close_game');
+    expect(closes).toHaveLength(1);
+    expect(closes[0]!.payload).toEqual({ confirm: true });
+  });
+
+  it('cancelling the dialog sends nothing at all', async () => {
+    const socket = await boot();
+
+    navigation.requestGameMenu();
+    navigation.handleAction('back');
+
+    expect(store.mode()).toBe('main');
+    expect(actionsOf(socket, 'close_game')).toHaveLength(0);
+  });
+
+  it('the game_closed event after the request is the real teardown (one toast, no dialog)', async () => {
+    const socket = await boot();
+    socket.simulateMessage(buildEventEnvelope('game_started', { gameId: 'steam/hades' }));
+
+    navigation.requestGameMenu();
+    navigation.handleAction('right');
+    navigation.handleAction('ok');
+    replyOk(socket, 'close_game', { gameId: 'steam/hades' });
+    socket.simulateMessage(
+      buildEventEnvelope('game_closed', {
+        gameId: 'steam/hades',
+        exitCode: null,
+        signal: 'SIGTERM',
+        durationMs: 4200,
+      }),
+    );
+    await flush();
+
+    expect(store.mode()).toBe('main');
+    expect(store.runningGameId()).toBeNull();
+    expect(store.toasts().at(-1)).toMatchObject({ kind: 'info', message: 'Hades closed after 4s' });
+    expect(store.closeRequestedGameId()).toBeNull(); // the intent is consumed
+  });
+
+  it('a close_game reply error surfaces as a toast (the game is still running)', async () => {
+    const socket = await boot();
+
+    navigation.requestGameMenu();
+    navigation.handleAction('right');
+    navigation.handleAction('ok');
+    replyError(socket, 'close_game', 'GAME_NOT_RUNNING', 'No game is running');
+    await flush();
+
+    expect(store.mode()).toBe('main');
+    expect(store.toasts().at(-1)).toMatchObject({ kind: 'error', message: 'No game is running' });
+  });
+
+  it('a Menu press routes through the machine, not the wire: no action is sent', async () => {
+    const socket = await boot();
+
+    socket.simulateMessage(
+      buildEventEnvelope('controller_input', { index: 0, action: 'menu', phase: 'press' }),
+    );
+    await flush();
+
+    // The raw action alone changes nothing; only game_menu_requested opens it.
+    expect(store.mode()).toBe('main');
+    expect(store.lastControllerInput()).toMatchObject({ action: 'menu', phase: 'press' });
+    expect(actionsOf(socket, 'close_game')).toHaveLength(0);
+
+    socket.simulateMessage(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+    expect(store.mode()).toBe('closing');
+  });
+
   it('back on the launch overlay sends no action (closeLaunchOverlay is UI-side)', async () => {
     const socket = await boot();
 

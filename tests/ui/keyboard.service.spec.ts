@@ -39,6 +39,8 @@ describe('KeyboardService', () => {
       ['Backspace', 'back'],
       ['p', 'power'],
       ['P', 'power'],
+      ['m', 'menu'],
+      ['M', 'menu'],
     ];
 
     it.each(cases)('maps %s to %s', (key, action) => {

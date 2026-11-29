@@ -78,7 +78,7 @@ U07 ──> U08 ─────────────────────�
 | U10 | Final | End-to-end smoke, full suite and production build | U08, U09, S07 | done |
 | C1 | Contracts | Menu action, `game_menu_requested` event and `close_game` action | F02 | done |
 | S8 | Server | `close_game` action and menu-request detection | C1 | done |
-| U11 | UI | Close-game dialog driven by `game_menu_requested` | C1 | todo |
+| U11 | UI | Close-game dialog driven by `game_menu_requested` | C1 | done |
 | U11b | Shell | Raise the launcher window through the preload bridge | U09 | todo |
 
 ## Parallel waves
@@ -658,6 +658,16 @@ back and asks whether to close the game.
 - `npm run test:ui`, `npm run typecheck` and `npm run build` pass.
 
 **Commit**: `feat(ui/overlays): add close-game dialog driven by menu requests`
+
+**Resolved during implementation**: "ok+confirm → `main` + `closeGame`" and "a
+failed `closeGame` effect-result → `main`" cannot both hold (the machine is
+already in `main`), so confirming leaves `closing` immediately and a rejected
+`close_game` surfaces as an error toast only — the user can press Menu again.
+`game_closed` is the single source of truth for the teardown and also dismisses
+the dialog when the game exits on its own. The store keeps the id of the
+user-requested close (`closeRequestedGameId`) so the closed toast reads
+"<title> closed after …" instead of the crash wording "<title> was terminated by
+SIGTERM", which is how the server always terminates a game.
 
 ### U11b — Raise the launcher window through the preload bridge
 

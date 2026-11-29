@@ -543,7 +543,141 @@ describe('interaction: power flow', () => {
 });
 
 // ===========================================================================
-// 11. Back/cancel regression guards
+// 11. In-game quit (Menu → close-game dialog)
+// ===========================================================================
+
+describe('interaction: in-game quit', () => {
+  /** Start a fake game so the server would consider a Menu press meaningful. */
+  async function startGame(socket: FakeSocket, gameId = 'steam/hades'): Promise<void> {
+    socket.simulateMessage(buildEventEnvelope('game_started', { gameId }));
+    await settle();
+  }
+
+  it('a Menu press while a game runs opens the dialog focused on cancel, with the game title', async () => {
+    const socket = await boot();
+    await startGame(socket);
+
+    pad(socket, 'menu'); // the raw action: the launcher itself ignores it
+    await settle();
+    expect(store.mode()).toBe('main');
+    expect(present('app-close-game-dialog')).toBe(false);
+
+    socket.simulateMessage(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+    await settle();
+
+    expect(store.mode()).toBe('closing');
+    expect(present('app-close-game-dialog')).toBe(true);
+    expect(store.focus().dialogFocus).toBe('cancel');
+    const buttons = all('.dlg button');
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual(['Cancel', 'Close Game']);
+    expect(buttons[0]!.classList.contains('focus')).toBe(true);
+    expect(el('.dlg p')?.textContent?.trim()).toBe(
+      'Do you want to close Hades and return to the launcher?',
+    );
+    // Nothing was sent: the dialog is only a question so far.
+    expect(sentActions(socket).map((sent) => sent.action)).toEqual(['list_games']);
+  });
+
+  it('right focuses Close Game, Enter sends exactly one close_game and the game_closed event closes it', async () => {
+    const socket = await boot();
+    await startGame(socket);
+    socket.simulateMessage(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+    await settle();
+
+    press('ArrowRight');
+    fixture.detectChanges();
+    expect(store.focus().dialogFocus).toBe('confirm');
+    expect(all('.dlg button')[1]!.classList.contains('focus')).toBe(true);
+
+    press('Enter');
+    fixture.detectChanges();
+    expect(store.mode()).toBe('main');
+    expect(present('app-close-game-dialog')).toBe(false);
+    const closes = actionsOf(socket, 'close_game');
+    expect(closes).toHaveLength(1);
+    expect(closes[0]!.payload).toEqual({ confirm: true });
+
+    socket.simulateMessage(
+      buildEventEnvelope('game_closed', {
+        gameId: 'steam/hades',
+        exitCode: null,
+        signal: 'SIGTERM',
+        durationMs: 65_000,
+      }),
+    );
+    await settle();
+
+    expect(store.mode()).toBe('main');
+    expect(store.runningGameId()).toBeNull();
+    // A close the user asked for is not reported as a crash.
+    expect(store.toasts().at(-1)).toMatchObject({ kind: 'info', message: 'Hades closed after 1m 05s' });
+    expect(actionsOf(socket, 'close_game')).toHaveLength(1);
+  });
+
+  it('Escape cancels the dialog and sends no close_game (regression)', async () => {
+    const socket = await boot();
+    await startGame(socket);
+    socket.simulateMessage(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+    await settle();
+
+    press('Escape');
+    await settle();
+
+    expect(store.mode()).toBe('main');
+    expect(present('app-close-game-dialog')).toBe(false);
+    expect(store.runningGameId()).toBe('steam/hades'); // the game is untouched
+    expect(sentActions(socket).map((sent) => sent.action)).toEqual(['list_games']);
+  });
+
+  it('Enter on the default cancel focus closes the dialog without any action', async () => {
+    const socket = await boot();
+    await startGame(socket);
+    socket.simulateMessage(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+    await settle();
+
+    press('Enter');
+    await settle();
+
+    expect(store.mode()).toBe('main');
+    expect(sentActions(socket).map((sent) => sent.action)).toEqual(['list_games']);
+  });
+
+  it('a game exiting on its own while the dialog is open dismisses it', async () => {
+    const socket = await boot();
+    await startGame(socket);
+    socket.simulateMessage(buildEventEnvelope('game_menu_requested', { gameId: 'steam/hades' }));
+    await settle();
+
+    socket.simulateMessage(
+      buildEventEnvelope('game_closed', {
+        gameId: 'steam/hades',
+        exitCode: 1,
+        signal: null,
+        durationMs: 1_000,
+      }),
+    );
+    await settle();
+
+    expect(store.mode()).toBe('main');
+    expect(present('app-close-game-dialog')).toBe(false);
+    // Not user-requested: the crash wording is kept.
+    expect(store.toasts().at(-1)).toMatchObject({ kind: 'error', message: 'Hades exited with code 1 after 1s' });
+  });
+
+  it('the M key maps to menu and does nothing in the launcher', async () => {
+    await boot();
+
+    press('m');
+    fixture.detectChanges();
+
+    expect(store.mode()).toBe('main');
+    expect(store.focus()).toMatchObject({ lane: 0, gameIndex: 0, powerFocus: false });
+    expect(present('app-close-game-dialog')).toBe(false);
+  });
+});
+
+// ===========================================================================
+// 12. Back/cancel regression guards
 // ===========================================================================
 
 describe('interaction: back/cancel regressions', () => {

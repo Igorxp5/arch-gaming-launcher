@@ -17,10 +17,10 @@ import type {
 } from '../../../contracts';
 
 /** UI modes (placeholder set; transitions owned by the U02 focus machine). */
-export const LAUNCHER_MODES = ['main', 'launching', 'power', 'off'] as const;
+export const LAUNCHER_MODES = ['main', 'launching', 'power', 'closing', 'off'] as const;
 export type LauncherMode = (typeof LAUNCHER_MODES)[number];
 
-/** Which button the power dialog focuses (U02 focus machine). */
+/** Which dialog button the focus machine points at (power / close-game). */
 export type DialogFocus = 'cancel' | 'confirm';
 
 /** Focus state: focused lane/card, header power button and dialog button. */
@@ -29,7 +29,7 @@ export interface FocusState {
   gameIndex: number;
   /** Header power button focused (main mode, reached via up from lane 0). */
   powerFocus: boolean;
-  /** Focused button of the power dialog (power mode). */
+  /** Focused button of the power / close-game dialog (those modes only). */
   dialogFocus: DialogFocus;
 }
 
@@ -57,6 +57,7 @@ export class LauncherStore {
   private readonly _controllers = signal<ControllerDeviceViewModel[]>([]);
   private readonly _lastControllerInput = signal<ControllerInputPayload | null>(null);
   private readonly _toasts = signal<Toast[]>([]);
+  private readonly _closeRequestedGameId = signal<string | null>(null);
 
   // --- read-only signals ---------------------------------------------------
 
@@ -73,6 +74,11 @@ export class LauncherStore {
   /** Most recent controller input (consumed by the U02 focus machine). */
   readonly lastControllerInput = this._lastControllerInput.asReadonly();
   readonly toasts = this._toasts.asReadonly();
+  /**
+   * Game id the USER asked to close (close-game dialog confirmed), or null.
+   * Lets the closed toast read as "closed" instead of "terminated".
+   */
+  readonly closeRequestedGameId = this._closeRequestedGameId.asReadonly();
 
   /** Flat list of all games, in lane order. */
   readonly games = computed(() => this._platforms().flatMap((lane) => lane.games));
@@ -125,6 +131,11 @@ export class LauncherStore {
 
   setControllerInput(input: ControllerInputPayload): void {
     this._lastControllerInput.set(input);
+  }
+
+  /** Record (or clear) which game the user asked to close. */
+  setCloseRequestedGameId(gameId: string | null): void {
+    this._closeRequestedGameId.set(gameId);
   }
 
   /** Append a toast and return its id. */

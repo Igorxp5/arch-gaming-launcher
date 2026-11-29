@@ -282,6 +282,87 @@ describe('syncFocusState', () => {
   });
 });
 
+describe('closing mode — close-game dialog', () => {
+  const closingState = (overrides: Partial<FocusMachineState> = {}): FocusMachineState =>
+    mainState({ mode: 'closing', dialogFocus: 'cancel', ...overrides });
+
+  const menuRequested: FocusEvent = { type: 'menu-requested' };
+
+  it('opens from every other mode, always focused on cancel', () => {
+    for (const mode of ['main', 'launching', 'power', 'off'] as const) {
+      const result = reduceFocus(mainState({ mode }), menuRequested);
+      expect(result.state).toMatchObject({ mode: 'closing', dialogFocus: 'cancel' });
+      expect(result.effects).toEqual([]);
+    }
+  });
+
+  it('keeps the lane/card focus bits so the launcher resumes where it was', () => {
+    const result = reduceFocus(mainState({ mode: 'main', lane: 2, gameIndex: 1, powerFocus: true }), menuRequested);
+    expect(result.state).toMatchObject({ mode: 'closing', lane: 2, gameIndex: 1, powerFocus: true });
+  });
+
+  it('is a no-op when the dialog is already open (no double open)', () => {
+    const open = closingState({ dialogFocus: 'confirm' });
+    const result = reduceFocus(open, menuRequested);
+    expect(result.state).toBe(open);
+    expect(result.effects).toEqual([]);
+  });
+
+  it('left/right toggle the dialog buttons', () => {
+    expect(reduceFocus(closingState(), nav('right')).state).toMatchObject({ dialogFocus: 'confirm' });
+    expect(reduceFocus(closingState({ dialogFocus: 'confirm' }), nav('left')).state).toMatchObject({
+      dialogFocus: 'cancel',
+    });
+    // Up/down do nothing inside the dialog.
+    expect(reduceFocus(closingState(), nav('up')).effects).toEqual([]);
+    expect(reduceFocus(closingState(), nav('up')).state).toMatchObject({ mode: 'closing', dialogFocus: 'cancel' });
+  });
+
+  it('back cancels without emitting anything', () => {
+    const result = reduceFocus(closingState({ dialogFocus: 'confirm' }), { type: 'back' });
+    expect(result.state).toMatchObject({ mode: 'main', dialogFocus: 'confirm' });
+    expect(result.effects).toEqual([]);
+  });
+
+  it('ok on Cancel closes without emitting anything', () => {
+    const result = reduceFocus(closingState(), { type: 'ok' });
+    expect(result.state).toMatchObject({ mode: 'main' });
+    expect(result.effects).toEqual([]);
+  });
+
+  it('ok on Confirm returns to main and emits closeGame', () => {
+    const result = reduceFocus(closingState({ dialogFocus: 'confirm' }), { type: 'ok' });
+    expect(result.state).toMatchObject({ mode: 'main', dialogFocus: 'confirm' });
+    expect(result.effects).toEqual(['closeGame']);
+  });
+
+  it('other events are ignored while the dialog is open', () => {
+    for (const event of [{ type: 'power' }, { type: 'ok' }, { type: 'any-key' }, { type: 'menu' }] as FocusEvent[]) {
+      const open = closingState();
+      const result = reduceFocus(open, event);
+      if (event.type === 'ok') {
+        // ok is meaningful (cancel), everything else must not touch the state.
+        continue;
+      }
+      expect(result.state, event.type).toBe(open);
+      expect(result.effects, event.type).toEqual([]);
+    }
+  });
+
+  it('the raw menu action never opens the dialog in any mode', () => {
+    for (const mode of ['main', 'launching', 'power', 'off'] as const) {
+      const state = mainState({ mode });
+      const result = reduceFocus(state, { type: 'menu' });
+      expect(result.state.mode, mode).toBe(mode);
+      expect(result.effects, mode).toEqual([]);
+    }
+  });
+
+  it('maps the menu semantic action to the inert menu event', () => {
+    expect(focusEventForAction('menu')).toEqual({ type: 'menu' });
+  });
+});
+
 describe('clampFocusIndex', () => {
   it('clamps into [0, count-1] and maps empty lanes to 0', () => {
     expect(clampFocusIndex(-1, 3)).toBe(0);

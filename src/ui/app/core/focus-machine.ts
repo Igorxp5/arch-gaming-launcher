@@ -9,12 +9,14 @@
  * ## State shape
  *
  * - `mode`:        UI mode — `main` (browse), `launching` (launch overlay),
- *                  `power` (power dialog) or `off` (screen-off screen).
+ *                  `power` (power dialog), `closing` (close-game dialog) or
+ *                  `off` (screen-off screen).
  * - `lane`:        index of the focused platform lane.
  * - `gameIndex`:   index of the focused card within that lane.
  * - `powerFocus`:  the header power button is focused (main mode only;
  *                  reached by pressing up from the first lane).
- * - `dialogFocus`: which button the power dialog focuses (`cancel`/`confirm`).
+ * - `dialogFocus`: which dialog button is focused (`cancel`/`confirm`) —
+ *                  shared by the power and the close-game dialog.
  * - `lanes`:       card count per lane, injected by the caller so the
  *                  machine can enforce bounds (mirrors the store catalog).
  *
@@ -32,12 +34,17 @@
  *   close it, `ok`+confirm emits `requestShutdown` + `screenOff` and
  *   enters `off`;
  * - in `launching`, `back` returns to `main` and emits `closeLaunchOverlay`;
- * - in `off`, ANY semantic action (or unmapped keypress) returns to `main`.
+ * - in `off`, ANY semantic action (or unmapped keypress) returns to `main`;
+ * - `menu-requested` (the server's `game_menu_requested`) enters `closing`
+ *   from every other mode, focused on `cancel`; there it behaves exactly like
+ *   the power dialog, and `ok`+confirm emits `closeGame`;
+ * - the raw `menu` action is a no-op everywhere: only the server decides that
+ *   a Menu press during a running game deserves a dialog.
  */
 import type { ControllerAction } from '../../../contracts';
 
 /** The UI modes the focus machine knows about. */
-export const FOCUS_MODES = ['main', 'launching', 'power', 'off'] as const;
+export const FOCUS_MODES = ['main', 'launching', 'power', 'closing', 'off'] as const;
 export type FocusMode = (typeof FOCUS_MODES)[number];
 
 /** D-pad / arrow directions. */
@@ -69,6 +76,12 @@ export type FocusEvent =
    * by `game_menu_requested`, never by the raw action.
    */
   | { type: 'menu' }
+  /**
+   * The server asked for the close-game dialog (`game_menu_requested`): a Menu
+   * press happened while a game was running. Driven by the composition layer,
+   * never by the raw `menu` action.
+   */
+  | { type: 'menu-requested' }
   /** An unmapped keypress — only meaningful in `off` mode. */
   | { type: 'any-key' }
   /** Outcome of a previously emitted effect (executed outside the machine). */
@@ -79,6 +92,7 @@ export const FOCUS_EFFECTS = [
   'openGame',
   'requestShutdown',
   'closeLaunchOverlay',
+  'closeGame',
   'screenOff',
 ] as const;
 export type FocusEffect = (typeof FOCUS_EFFECTS)[number];
@@ -141,11 +155,17 @@ export function reduceFocus(
   state: FocusMachineState,
   event: FocusEvent,
 ): FocusMachineResult {
+  // The close-game request wins over every mode: it is the server reporting a
+  // Menu press during a running game, and the user must always get the dialog.
+  if (event.type === 'menu-requested') return requestCloseGame(state);
+
   switch (state.mode) {
     case 'off':
       return reduceOff(state, event);
     case 'launching':
       return reduceLaunching(state, event);
+    case 'closing':
+      return reduceCloseDialog(state, event);
     case 'power':
       return reducePowerDialog(state, event);
     case 'main':
@@ -157,6 +177,12 @@ export function reduceFocus(
 
 function noChange(state: FocusMachineState): FocusMachineResult {
   return { state, effects: [] };
+}
+
+/** Enter the close-game dialog, focused on Cancel (already open → no-op). */
+function requestCloseGame(state: FocusMachineState): FocusMachineResult {
+  if (state.mode === 'closing') return noChange(state);
+  return { state: { ...state, mode: 'closing', dialogFocus: 'cancel' }, effects: [] };
 }
 
 /** Off screen: any key returns to main (state otherwise preserved). */
@@ -172,6 +198,34 @@ function reduceLaunching(state: FocusMachineState, event: FocusEvent): FocusMach
   }
   if (event.type === 'effect-result' && event.effect === 'openGame' && !event.ok) {
     return { state: { ...state, mode: 'main' }, effects: ['closeLaunchOverlay'] };
+  }
+  return noChange(state);
+}
+
+/**
+ * Close-game dialog: same rules as the power dialog, but confirming only asks
+ * the server to stop the game (`closeGame` effect). Leaving `closing` on
+ * confirm is optimistic — the real teardown is `game_closed`, which the
+ * composition layer mirrors back into `main` (also when the game exits on its
+ * own while the dialog is open), and a failed request surfaces as a toast.
+ */
+function reduceCloseDialog(
+  state: FocusMachineState,
+  event: FocusEvent,
+): FocusMachineResult {
+  if (event.type === 'nav') {
+    if (event.direction === 'left') return { state: { ...state, dialogFocus: 'cancel' }, effects: [] };
+    if (event.direction === 'right') return { state: { ...state, dialogFocus: 'confirm' }, effects: [] };
+    return noChange(state);
+  }
+  if (event.type === 'back') {
+    return { state: { ...state, mode: 'main' }, effects: [] };
+  }
+  if (event.type === 'ok') {
+    if (state.dialogFocus === 'cancel') {
+      return { state: { ...state, mode: 'main' }, effects: [] };
+    }
+    return { state: { ...state, mode: 'main' }, effects: ['closeGame'] };
   }
   return noChange(state);
 }
@@ -224,6 +278,8 @@ function reduceMain(state: FocusMachineState, event: FocusEvent): FocusMachineRe
     case 'back':
     case 'any-key':
     case 'menu':
+    // Already handled centrally in `reduceFocus`: a mode reducer never sees it.
+    case 'menu-requested':
     case 'effect-result':
       return noChange(state);
   }
