@@ -1,0 +1,6 @@
+/* Layout scaffolding: the app fills the viewport; lanes/cards land in U04. */
+app-root {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
